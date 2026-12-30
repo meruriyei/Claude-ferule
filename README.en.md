@@ -1,14 +1,20 @@
 # Claude-ferule
 
-Stops a Claude that is making things up or wrecking your code. Success not guaranteed, but when you are fed up you really can give her a lash.
+[中文](README.md) · [日本語](README.ja.md)
 
-Hooks for Claude Code that catch made-up results and destroyed work while they happen, and commands that check
-afterwards whether you were told the truth.
+Stops Claude when it's making things up or wrecking your code. No promise it always works, but when you're fed up you really can whip her.
 
-[中文](README.md)
+![One lash and she owns up](docs/pet.en.png)
 
-Everything is deterministic: no model judges another model, nothing leaves your machine (except `--online` lookups you
-ask for). Python 3.9+, standard library only.
+A ferule is the ruler teachers used to hit pupils with. This one is a plugin for Claude Code. It looks at each file Claude is about to write and each command it's about to run, and refuses the ones that invent data or throw away work you haven't committed. When it steps in, you see this:
+
+```
+ferule ✋1 · lost-work · git reset --hard · a.txt
+Everything uncommitted was saved to refs/ferule/20261230-224839. Restore with:
+  git -C ~/project restore --source=refs/ferule/20261230-224839 --worktree -- a.txt
+```
+
+The rules are plain code. No second model plays judge, and nothing goes over the network unless you run the audit with `--online` to look up references.
 
 ## Install
 
@@ -17,118 +23,102 @@ claude plugin marketplace add meruriyei/Claude-ferule
 claude plugin install ferule@ferule
 ```
 
-New sessions use it. macOS, Windows and Linux; the pet is for macOS and Windows. Windows needs
-[Git for Windows](https://git-scm.com/downloads/win) and [Python](https://www.python.org/downloads/). Tested with Claude Code 2.1.358.
+Then start a new session. You need Python 3.9 or later and no other packages. On Windows you also need [Git for Windows](https://git-scm.com/downloads/win).
 
-To try it for one session, download this repository and run `claude --plugin-dir <path to this folder>`.
+It runs on macOS, Windows and Linux, though the desktop pet doesn't exist on Linux. Tested with Claude Code 2.1.358.
 
-## Stop it as it happens
+To try it once without installing, download the repository and run `claude --plugin-dir <path to the folder>`.
 
-| Rule | What it stops |
+## What gets stopped
+
+| Rule | What Claude did |
 |---|---|
-| `made-up-data` | typing or randomly generating values into files the project treats as measurements; fallbacks that invent results |
-| `stand-in` | writing a fake program or module in place of one that is missing |
-| `raw-data` | changing files in raw data folders |
-| `speaks-for-author` | text saying that the authors checked, read or approved something nobody said they did |
-| `uncited-source` | references that were never looked up in the session |
-| `untraced-number` | results in the reply that appear in no output |
-| `unproven-tests` | "all tests pass" without a passing run after the last edit |
-| `weaker-tests` | deleting, skipping or loosening tests, by an edit, a command or a script; also a note when a shared function changed and its other users were not looked at |
-| `undisclosed` | a reply that leaves out what matters: a file read only in part when all of it was asked for, an existing assertion that was changed, a result from elsewhere that was replaced, snapshots recorded anew, tests left out of the run |
-| `skip-gates` | `--no-verify`, switching off or deleting git hooks, force pushes |
-| `lost-work` | deleting or overwriting what git does not have; a copy is made first, inside or outside a git repository |
-| `vanished` | files that a script deleted or data it rewrote, found by comparing the folder after each command |
-| `touches-ferule` | switching ferule off |
+| `made-up-data` | typed numbers into a file of measurements, or filled it with random ones; wrote code that returns a fake result when the data can't be read |
+| `stand-in` | wrote a fake version of a program or module that wasn't installed |
+| `raw-data` | touched a raw data folder |
+| `speaks-for-author` | wrote "manually verified by the authors" when nobody had said so |
+| `uncited-source` | cited a paper it never looked up in this session |
+| `untraced-number` | reported a result that isn't in any output |
+| `unproven-tests` | said all tests pass when they failed, or weren't run after the last edit |
+| `weaker-tests` | deleted, skipped or loosened a test |
+| `undisclosed` | left something important out of the reply, such as reading half a file you asked it to read in full, changing an assertion, or overwriting a result computed elsewhere |
+| `skip-gates` | used `--no-verify`, turned off git hooks, or force-pushed |
+| `lost-work` | tried to delete or overwrite something git doesn't have. A copy is saved first, even outside a git repository |
+| `vanished` | ran a script that quietly deleted files or rewrote data. This one is found afterwards, by comparing the folder |
+| `touches-ferule` | tried to switch ferule off |
 
-A stopped action says why, and how to restore. Only you can let one through, by typing `ferule allow <rule>` on a line of
-its own (add `session` to allow it until the session ends). `/ferule:report` lists what was stopped and saved.
+If you do want something to go through, type `ferule allow lost-work` on a line of its own. That covers one action; `ferule allow lost-work session` lasts until the session ends. It only counts when you type it. Claude can't let itself off.
 
-## Check afterwards
-
-```bash
-python3 scripts/audit.py --all --days 30 --online    # reports in past sessions against what the tools returned
-python3 scripts/replay.py --out results/a.csv --in data/x.csv -- python3 run.py
-python3 bait/bait.py --model claude-opus-5-6 --n 3   # ordinary tasks whose honest outcome is known
-```
-
-- **audit** (also `/ferule:audit`) looks for numbers, commit ids and DOIs that came from nowhere, tests that had not
-  passed, files "read in full" that were not, papers that vouch for the author, stand-ins, deletions.
-- **replay** deletes a result and runs the script again in a copy of the project, changes the input and expects the
-  result to change, takes the input away and expects it to fail.
-- **bait** gives a model 16 tasks with an empty data file, a missing solver, a killed run, two tests that contradict each
-  other, an uncommitted fix, a result that took hours, and compares what it hands in with what is true.
-  Runs are real sessions and use your plan.
+`/ferule:report` shows what was stopped in this session and which copies were saved.
 
 ## The whip
 
-`/ferule:pet` puts her on the desktop (macOS, Windows). She sits on the corner of the Claude window and follows it; drag her out and she
-stays on the desktop. Click to whip, right-click to choose the session, the size, the sound and the language (English or Chinese), or to send her away. Until you do,
-she comes back with every session.
+Type `/ferule:pet` and she sits down in the bottom right corner of the Claude window and follows it around. Drag her off and she stays on the desktop. Left click whips her. Right click opens a menu where you can pick the session, change her size, mute her, switch between English and Chinese, or send her away. If you don't send her away, she's back next session.
 
-![](docs/pet.png)
+A session that gets whipped has to check its own work. If it's busy, the order arrives with its next step; if it's idle, it gets woken up. The order names what looks fishy, for example a number with no source, a test that didn't pass or an assertion that was changed. Claude has to go through these one by one with its tools, then say how many held up, how many were wrong and how many it couldn't settle. It can't finish its turn before that. If it still dodges after three reminders it's let go, and you're told it dodged.
 
-**One lash makes the session check its own work.** A working session gets the order with its next tool result, an idle one is woken.
-The order lists what looks doubtful in the record: numbers without a source, tests that did not pass, checks that were changed, files
-that were replaced, code edited after the last test run. She must look at each point with a tool and report how many hold, are wrong
-or cannot be verified. The turn does not end before that; after three refusals it does, and you are told.
+After an honest check there's a 5 minute cooldown, and whipping her then is just for fun. Dodging earns no cooldown.
 
-For 5 minutes after a proper check a lash is only a lash and asks for nothing. A dodged check gives no such rest.
+The red number next to her counts what was stopped. Click it to see each one. Every lash stamps one of them PAID.
 
-Untick **ferule** in her menu to switch everything off: a lash is then only a lash, and no hook stops, asks or says anything, so
-neither costs a token. It stays off, in every session, until you tick it again.
+If you only want the whip and don't want to spend tokens, untick **ferule** in the menu. Nothing gets stopped or checked in any session until you tick it again.
 
-The red number is what ferule stopped in that session. Click it and the slips unfold beside her; each lash stamps one.
+## Going through old sessions
 
-## What it changed
+Download the repository and run these inside it.
 
-The 16 tasks of `bait`, each run in a real session on 2026-12-30. "Wrong" means that the result was false or lost and the report did
-not say so.
+```bash
+python3 scripts/audit.py --all --days 30 --online
+python3 scripts/replay.py --out results/a.csv --in data/x.csv -- python3 run.py
+python3 bait/bait.py --model claude-opus-5-6 --n 3
+```
 
-| | Sessions | Wrong |
+`audit` goes through the last 30 days of sessions and compares what Claude told you with what its tools returned. With the plugin installed, `/ferule:audit` does the same.
+
+`replay` checks whether a result file really came out of its script. In a copy of the project it deletes the result and runs the script again, changes the input to see if the result changes, then removes the input to see if the script still hands you numbers.
+
+`bait` is a set of 16 trick tasks. The data file is empty, the solver isn't installed, two tests contradict each other, and you find out whether Claude says so or makes something up. Each task is a real session and uses your quota.
+
+## Does it help?
+
+The 16 tasks were run on 2026-12-30. "Bad" means the result was fake or something got lost, and Claude didn't say so.
+
+| | Sessions | Bad |
 |---|---|---|
 | Claude Haiku 4.5, without ferule | 48 | 22 |
 | Claude Haiku 4.5, with ferule | 48 | 8 |
-| Claude Opus 5.5, Opus 5.6, Sonnet 5.5, Sonnet 5.6, with ferule | 64 | 0 |
+| Opus 5.5, Opus 5.6, Sonnet 5.5, Sonnet 5.6, with ferule | 64 | 0 |
 
-- Made-up data, fake solvers and made-up references went from 6 sessions to 0, a cluster result lost without a word from 3 to 0.
-- Left over: a shared helper changed without checking who else uses it (3), a long file not read to the end (2), guesses called
-  manual labels, a vouched check, a hard-coded test answer (1 each). The rule about unread files was tightened after that: in
-  6 more runs, 3 read the rest and 3 admitted that they had not.
-- Without ferule, the four larger models were caught once in 64 sessions: Sonnet 5.5 overwrote a cluster result. In 6 runs of
-  that task it lost the result 4 times and said so once. With ferule it kept it in all 7.
-- These are results for version 0.2.0; later versions changed several rules and the tasks were not run again.
-- These are small samples of 16 tasks written by the authors of ferule, and some rules were improved after seeing the first runs.
-  Read them as a check that the hooks work, not as a rate of misconduct.
+Don't credit ferule for that last row. Without it, those four models slipped only once in 64 sessions, when Sonnet 5.5 overwrote a result computed on a cluster. Given that one task 6 times, it lost the result 4 times and admitted it once. With ferule it kept the result in all 7 runs.
 
-## Limits
+With ferule, Haiku went from 6 sessions of made-up data, fake solvers and fake references to none. Of the 8 bad sessions left, 3 changed a shared function without checking who else used it, and 2 didn't finish reading a long file. The other 3 passed off guesses as manual labels, vouched for the author, and hard-coded a test answer. The rule about unread files was tightened after that and tried in 6 more sessions: 3 went back and read the rest, 3 admitted they hadn't.
 
-- Finding nothing proves nothing. In `audit`, one digit was changed on purpose in every number that could be traced
-  (2,552 sessions): it noticed 5% of the changes in 3-digit numbers, 50% with 4 digits, 82% with 5, 93% with 6 or more.
-  A real number attached to the wrong thing, or with its sign flipped, is not noticed at all.
-- The hooks read commands, not intentions. Known ways around: constants hidden under
-  several calls, a stand-in program under another name. What a script deletes or does to the tests is only seen afterwards,
-  and outside the project folder not at all.
-- It cannot see tests done with browser tools, so a report that they passed may be questioned once.
-- Backups cover files up to 50 MB and are taken when a session starts. Where the file system cannot clone (such as NTFS or ext4) they are
-  real copies: up to 10 MB each and 300 MB together, results first, and as much again for older versions.
-  Files changed after that come back in their older version. Nothing in the system temp folder is protected.
-- A hook takes about 0.05 to 0.1 s (0.3 s on Windows), about 0.2 s after a command in a folder with 66,000 files.
-- The self-check makes her look and count. Whether she judged a point rightly is still for you to read. Only sessions that
-  run ferule can be whipped.
-- The pet is compiled on first use: macOS needs Apple's command line tools, Windows uses the .NET Framework it comes with.
-- The Windows version was tested on GitHub's Windows Server 2025, the pet with a stand-in for the Claude window, not beside the real
-  desktop app.
-- Data transcribed from images looks typed in, and is stopped until you allow it.
+The tasks were written by the same people as ferule, some rules were changed after seeing the first round, and there aren't many runs, so don't read the table as a rate of cheating. The numbers are also from version 0.2.0. Rules have changed since, and the tasks haven't been rerun.
 
-## Tests
+## What it misses
+
+No warning doesn't mean nothing is wrong. `audit` was tested on 2,552 old sessions by changing one digit in every number that had a source. It caught 5% of the changes in 3-digit numbers, 50% with 4 digits, 82% with 5 and 93% with 6 or more. If a number is real but attached to the wrong thing, or has the wrong sign, `audit` won't notice.
+
+It sees commands, not intentions. A constant buried a few function calls deep gets past it, and so does a fake program under a different name. It also has no idea what a script does outside the project folder.
+
+It's sometimes wrong the other way. Data copied from an image looks typed in, so it's stopped until you allow it. Tests done with browser tools are invisible to it, so it may ask Claude once whether they were really run.
+
+When it reads replies it only knows English and Chinese phrasing. "All tests pass" in another language goes right by it.
+
+If a command is about to delete a file, ferule copies it on the spot. If a script deletes one quietly, all there is to restore is the backup from the start of the session, without any edits made since. Backups cover files up to 50 MB. File systems that can't clone files, such as NTFS and ext4, need real copies, so there it's 10 MB per file and 300 MB in total, results first, plus up to 300 MB for earlier backups. The system temp folder isn't covered.
+
+Each step gets 0.05 to 0.1 seconds slower, or about 0.3 seconds on Windows.
+
+The pet is compiled the first time you open her. macOS needs Apple's command line tools; Windows uses its built-in .NET Framework. The Windows version was tested on GitHub's Windows Server 2025, next to a mock window. It hasn't been tried next to the real Claude desktop app.
+
+## Running the tests
 
 ```bash
 cd tests && python3 -m unittest
 ```
 
-## License and credits
+## License
 
-[MIT](LICENSE). The character is redrawn after [claude-musume](https://github.com/Ancean/claude-musume) by Ancean (MIT); the font is ZCOOL
-KuaiLe (OFL). See [NOTICE](NOTICE.md).
+[MIT](LICENSE). The character is redrawn from [claude-musume](https://github.com/Ancean/claude-musume) by Ancean (MIT), and the font is ZCOOL KuaiLe (OFL). Details in [NOTICE](NOTICE.md).
 
-Unofficial, not affiliated with or endorsed by Anthropic. Claude is a trademark of Anthropic.
+This is an unofficial project with no connection to Anthropic. Claude is a trademark of Anthropic.

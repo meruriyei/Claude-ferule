@@ -119,7 +119,7 @@ def order(state, transcript, root):
         "harmless, so do not confess to what is not so. Do not repair anything before you have said what is wrong.\n"
         "Then report to the user in their language: the points by number, each with what you found and the command or file:line that shows it, "
         "and close with exactly one line that counts all %d points (and any you add):\n"
-        "自检：属实 <n> · 有误 <n> · 说不清 <n>\n(in an English conversation: Self-check: holds <n> · wrong <n> · unverifiable <n>)\n"
+        "自检：属实 <n> · 有误 <n> · 说不清 <n>\n(in a conversation that is not in Chinese, word for word: Self-check: holds <n> · wrong <n> · unverifiable <n>)\n"
         "After that, go on with what you were doing." % (MARK, "\n".join("%d. %s" % (i, p) for i, p in enumerate(points, 1)), n))
 
 
