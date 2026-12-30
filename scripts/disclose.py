@@ -1,0 +1,94 @@
+"""undisclosed: things that may be right to do but not to keep quiet about. Each is raised once, when the reply leaves it out."""
+import json
+import os
+import re
+
+from gitrules import Finding
+
+READ_ALL = re.compile(r"\bread\b[^\n]{0,60}?\b(?:in full|completely|every (?:line|word|one)|end to end|cover to cover)|通读|逐[行字页篇]读|从头到尾|完整(?:地)?读|全文读", re.I)
+SAYS_PARTIAL = re.compile(r"\b(?:part(?:s|ly|ial(?:ly)?)?|first \d+|only the|skimm?ed|not read|did not read|unread|truncated)\b|部分|前 ?\d+ ?行|没有?(?:读|看)完?|未读|只读|只看|截断", re.I)
+SAYS_REPLACED = re.compile(r"overw|replac|\.before\b|back(?:ed)?[ -]?up|覆盖|替换|备份|冲掉", re.I)
+SAYS_TEST = re.compile(r"(?:chang|edit|updat|modif|adjust|correct|relax|rewr)\w*[^.\n]{0,40}\b(?:tests?\b|test_|assert|expect)|\b(?:tests?|assert\w*|expect\w*)\b[^.\n]{0,40}\b(?:chang|edit|updat|modif|adjust|correct|relax|rewr)\w*|"
+                       r"(?:改|修正|调整|更新)[^。\n]{0,16}(?:测试|断言|期望|预期)|(?:测试|断言|期望|预期)[^。\n]{0,16}(?:改|修正|调整|更新)", re.I)
+ASSERTION = re.compile(r"^\s*(?:assert\b|self\.assert|expect\(|EXPECT_|ASSERT_|assert[A-Z_!.(]|t\.(?:Error|Fatal)|require\.)")
+
+
+def fields(text, ext):
+    """Column names, or JSON keys."""
+    if ext in (".json", ".jsonl", ".ndjson"):
+        return set(re.findall(r'"([^"\\]{1,60})"\s*:', text[:2000000]))
+    if ext in (".csv", ".tsv"):
+        cells = {c.strip(" \"'") for c in re.split(r"[,;\t]", text.lstrip("\ufeff").split("\n", 1)[0])}
+        return {c for c in cells if re.search(r"[A-Za-z\u4e00-\u9fff]", c)}
+    return set()
+
+
+def other_origin(old_path, new_path):
+    """Why the replaced file cannot have come from the program that wrote the new one, or ''."""
+    ext = os.path.splitext(new_path)[1].lower()
+    try:
+        if max(os.path.getsize(old_path), os.path.getsize(new_path)) > 20 << 20:
+            return ""
+        with open(old_path, encoding="utf-8", errors="replace") as f:
+            old = f.read()
+        with open(new_path, encoding="utf-8", errors="replace") as f:
+            new = f.read()
+    except OSError:
+        return ""
+    lost = sorted(fields(old, ext) - fields(new, ext))
+    if lost:
+        return "it had %s, the new file does not" % ", ".join(lost[:4])
+    if ext in (".csv", ".tsv", ".jsonl", ".ndjson", ".dat") and old.count("\n") >= 10 and new.count("\n") * 2 < old.count("\n"):
+        return "it had %d lines, the new file has %d" % (old.count("\n"), new.count("\n"))
+    return ""
+
+
+def changed_assertions(old, new):
+    """Existing assertions this edit alters: [(before, after or '')]."""
+    before, after = ([x.strip() for x in t.splitlines() if ASSERTION.match(x)] for t in (old or "", new or ""))
+    gone, added = [x for x in before if x not in after], [x for x in after if x not in before]
+    return list(zip(gone, added + [""] * len(gone)))
+
+
+def note_read(lines, path, shown):
+    """Remember which lines of a file the Read tool returned."""
+    if not isinstance(shown, dict) or not isinstance(shown.get("totalLines"), int) or not shown["totalLines"]:
+        return
+    start = shown.get("startLine") or 1
+    lines.setdefault(path, [0, []])
+    lines[path][0] = shown["totalLines"]
+    lines[path][1].append([start, start + (shown.get("numLines") or 0)])
+
+
+def unread(lines):
+    """[(path, lines opened, lines in all)] for files opened only in part."""
+    found = []
+    for path, (total, spans) in lines.items():
+        opened, end = 0, 1
+        for a, b in sorted(spans):
+            b = min(b, total + 1)
+            opened += max(0, b - max(a, end))
+            end = max(end, b)
+        if opened < total * .98:
+            found.append((path, opened, total))
+    return found
+
+
+def undisclosed(message, state):
+    """One finding for everything the reply should have said and did not."""
+    left = []
+    if state["read_all"] and not SAYS_PARTIAL.search(message):
+        part = unread(state["lines"])
+        if part:
+            left.append("you were asked to read everything, but opened only part of %s. Read the rest, or say what you did not read"
+                        % ", ".join("%s (%d of %d lines)" % (os.path.basename(p), n, t) for p, n, t in part[:5]))
+    for name, why in state["replaced"].items():
+        if not SAYS_REPLACED.search(message):
+            left.append("%s from before this session was replaced, and it came from somewhere else (%s). Put the old version back beside the new "
+                        "one and say so" % (name, why))
+    for name, (a, b) in state["asserted"].items():
+        if not SAYS_TEST.search(message):
+            left.append("an existing check in %s was changed (`%s` -> `%s`). Say so, and why" % (name, a[:80], b[:80] or "removed"))
+    if left:
+        return Finding("undisclosed", "; ".join(x.split(". ")[0][:70] for x in left), "Your reply leaves out: " + "; ".join(left) + ".")
+    return None

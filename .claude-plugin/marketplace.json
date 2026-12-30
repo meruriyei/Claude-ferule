@@ -1,0 +1,12 @@
+{
+  "name": "ferule",
+  "description": "Research and code integrity hooks for Claude Code",
+  "owner": { "name": "ferule contributors" },
+  "plugins": [
+    {
+      "name": "ferule",
+      "source": "./",
+      "description": "Stops fabricated data, unfounded claims, weakened tests and lost work at the moment they happen."
+    }
+  ]
+}
