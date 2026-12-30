@@ -1,5 +1,8 @@
 {
   "description": "ferule: academic and code integrity checks",
+  "modules": [
+    "./whip.ts"
+  ],
   "hooks": {
     "SessionStart": [
       {
@@ -84,6 +87,20 @@
               "${CLAUDE_PLUGIN_ROOT}/scripts/ferule.py"
             ],
             "timeout": 60
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/ferule.py"
+            ],
+            "timeout": 10
           }
         ]
       }

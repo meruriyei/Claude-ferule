@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>戒尺</title>
+<style>
+@font-face{font-family:Slip;src:url(img/slip.woff) format("woff");font-display:block}
+:root{--ink:#2b1a14;--paper:#f3e8cf;--red:#b5321f}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:transparent;color:var(--ink);font-family:Slip,"PingFang SC",sans-serif;-webkit-user-select:none;user-select:none;cursor:default}
+#wall{max-height:100%;padding:10px 12px 6px;overflow-y:auto;scrollbar-width:none}
+#wall::-webkit-scrollbar{display:none}
+.pin{position:relative;width:var(--w);margin:0 0 6px var(--x);transform:rotate(var(--r));transform-origin:50% 8px;
+  filter:drop-shadow(1px 0 0 var(--ink)) drop-shadow(-1px 0 0 var(--ink)) drop-shadow(0 1px 0 var(--ink)) drop-shadow(0 -1px 0 var(--ink)) drop-shadow(0 3px 3px #0003);
+  animation:pin .3s calc(var(--i)*45ms) cubic-bezier(.2,1.5,.5,1) backwards}
+.pin::before{content:"";position:absolute;z-index:1;left:50%;top:-4px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#e8806c 0 18%,var(--red) 22%)}
+.slip{position:relative;padding:4.6vw 5.4vw 4.8vw;background:var(--paper);
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 4px),94% 100%,88% calc(100% - 3px),81% 100%,73% calc(100% - 4px),65% 100%,56% calc(100% - 2px),48% 100%,40% calc(100% - 4px),32% 100%,24% calc(100% - 3px),16% 100%,8% calc(100% - 4px),3% 100%,0 calc(100% - 2px))}
+.slip b{display:block;font-size:clamp(13px,7.2vw,17px);line-height:1.2;font-weight:400}
+.slip span{display:block;margin-top:2px;font:clamp(9.5px,4.45vw,10.5px)/1.35 ui-monospace,Menlo,monospace;color:#7a5f4c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.paid .slip{background:#e6d9bd}
+.paid b,.paid span{opacity:.55}
+.stamp{position:absolute;right:9px;top:50%;margin-top:-6vw;padding:0 .3em;border:2px solid var(--red);color:var(--red);font-size:clamp(13px,7.4vw,18px);line-height:1.25;transform:rotate(-10deg)}
+.now .stamp{animation:stamp .17s ease-out}
+.clean .slip{text-align:center}
+.shut .pin{transition:transform .16s,opacity .16s;transform:rotate(var(--r)) translateY(-8px);opacity:0}
+@keyframes pin{from{transform:rotate(calc(var(--r) + 10deg)) translate(26px,14px) scale(.7);opacity:0}}
+@keyframes stamp{from{transform:rotate(-26deg) scale(2.3);opacity:0}}
+@media (prefers-reduced-motion:reduce){.pin,.stamp{animation:none!important}}
+</style>
+</head>
+<body>
+<div id="wall"></div>
+<script src="text.js"></script>
+<script>
+const box = document.querySelector('#wall'), tell = m => window.webkit?.messageHandlers?.wall?.postMessage(m);
+let session = null, shown = new Map(), timer;
+const paid = () => { try { return new Set(JSON.parse(localStorage.getItem('ferule.paid')) || []); } catch { return new Set(); } };
+const make = (tag, text) => Object.assign(document.createElement(tag), {textContent: text});
+function pin(title, what, i) {
+  const e = document.createElement('div'), s = document.createElement('div');
+  e.className = 'pin'; s.className = 'slip'; e.style.setProperty('--i', i); 
+  const n = shown.size, short = [0, 9, 3, 12, 5][n % 5];      // no two alike in a row
+  e.style.setProperty('--w', 100 - short + '%'); e.style.setProperty('--x', short * [.9, .2, .6][n % 3] + '%'); e.style.setProperty('--r', ((n * 37 % 9) - 4) * .4 + 'deg');
+  s.append(make('b', title)); if (what) s.append(make('span', what));
+  e.append(s);
+  return e;
+}
+function stamp(e, fresh) { e.classList.add('paid'); e.classList.toggle('now', fresh); e.append(Object.assign(make('div', T.done), {className: 'stamp'})); }
+async function look(first) {
+  clearTimeout(timer);
+  let all = [];
+  try { all = (await (await fetch('api/hits')).json()).filter(h => h.id.startsWith(session + ':')); } catch { /* the server stopped */ }
+  const done = paid();
+  if (first) { box.textContent = ''; shown = new Map(); all.sort((a, b) => done.has(a.id) - done.has(b.id)); }
+  const fresh = all.filter(h => !shown.has(h.id));
+  if (fresh.length) box.querySelector('.clean')?.remove();
+  (first ? fresh : fresh.reverse()).forEach((h, i) => {
+    const e = pin(T.rule[h.rule] || h.rule, h.what, first ? Math.min(i, 8) : 0);
+    shown.set(h.id, e);
+    if (first) box.append(e); else box.prepend(e);
+    if (done.has(h.id)) stamp(e, false);
+  });
+  if (!shown.size && !box.firstChild) { const e = pin(session ? T.clean : T.nobody, '', 0); e.classList.add('clean'); box.append(e); }
+  for (const [id, e] of shown) if (done.has(id) && !e.classList.contains('paid')) stamp(e, true);
+  if (first || fresh.length) tell({height: box.scrollHeight});
+  timer = setTimeout(look, 600);
+}
+window.wall = {
+  open(id) { session = id || null; document.body.classList.remove('shut'); look(true); },
+  shut() { clearTimeout(timer); document.body.classList.add('shut'); }
+};
+tell({ready: true});
+</script>
+</body>
+</html>

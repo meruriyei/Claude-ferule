@@ -275,7 +275,7 @@ class Plumbing(HookCase):
         for name in (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"):
             with open(os.path.join(ROOT, name), encoding="utf-8") as f:
                 self.assertTrue(json.load(f)["name"])
-        self.assertEqual(set(HOOKS), {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Stop"})
+        self.assertEqual(set(HOOKS), {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Stop", "SessionEnd"})
 
 
 if __name__ == "__main__":

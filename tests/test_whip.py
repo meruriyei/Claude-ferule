@@ -42,9 +42,44 @@ class Whip(unittest.TestCase):
         self.assertEqual(e.exception.code, 403)
         e.exception.close()
 
+    def open_session(self, sid, state, pid=None, at=1.0):
+        folder = os.path.join(self.tmp.name, 'sessions', sid)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, 'live.json'), 'w') as f:
+            json.dump({'state': state, 'at': at, 'name': sid, 'pid': os.getpid() if pid is None else pid}, f)
+        return os.path.join(folder, 'lash.json')
+
+    def test_whips_the_session_at_work_first(self):
+        idle, busy = self.open_session('a', 'idle', at=9.0), self.open_session('b', 'busy')
+        self.open_session('ended', 'gone')
+        self.open_session('crashed', 'busy', pid=2 ** 22 + 12345, at=99.0)
+        self.assertEqual([s['id'] for s in whip.sessions()], ['b', 'a'])
+        self.assertEqual((whip.lash()['session'], os.path.exists(busy), os.path.exists(idle)), ('b', True, False))
+        self.assertTrue(whip.lash()['already'])
+        self.assertEqual(whip.lash('a')['session'], 'a')
+        self.assertTrue(os.path.exists(idle))
+        self.assertIsNone(whip.lash('../a')['session'])
+
+    def test_only_our_own_page_can_whip(self):
+        path = self.open_session('b', 'busy')
+        server = ThreadingHTTPServer(('127.0.0.1', 0), whip.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = 'http://127.0.0.1:%d/api/lash' % server.server_address[1]
+        for headers in ({}, {'X-Ferule': '1', 'Host': 'evil.example'}):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(urllib.request.Request(url, b'{}', headers))
+            self.assertEqual(e.exception.code, 403)
+            e.exception.close()
+        self.assertFalse(os.path.exists(path))
+        with urllib.request.urlopen(urllib.request.Request(url, b'{"session": null}', {'X-Ferule': '1'})) as r:
+            self.assertEqual(json.load(r)['session'], 'b')
+        self.assertTrue(os.path.exists(path))
+
     def test_every_rule_has_a_name(self):
         import store
-        with open(os.path.join(whip.WEB, 'whip.js'), encoding='utf-8') as f:
+        with open(os.path.join(whip.WEB, 'text.js'), encoding='utf-8') as f:
             js = f.read()
         for rule in store.RULES:
             self.assertEqual(js.count("'%s': " % rule), 4, rule)       # name and confession, in two languages

@@ -14,7 +14,7 @@ RULES = ("made-up-data", "raw-data", "speaks-for-author", "uncited-source", "unt
 EMPTY = {"turn": 0, "seq": 0, "hits": [], "allow": {}, "tests": [], "last_edit": 0, "tools_this_turn": 0, "created": {},
          "touched": [], "pending": [], "snapshots": [], "self_written": [], "told": [], "visual_turn": -1,
          "raw_told": [], "read": [], "missing": [], "stub_ok": False, "named": {}, "partial": False,
-         "read_all": False, "lines": {}, "replaced": {}, "asserted": {}, "quiet": 0}
+         "read_all": False, "lines": {}, "replaced": {}, "asserted": {}, "quiet": 0, "transcript": "", "check": None, "checks": []}
 
 
 def data_dir():

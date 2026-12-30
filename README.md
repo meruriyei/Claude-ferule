@@ -56,7 +56,20 @@ python3 bait/bait.py --model claude-opus-5-6 --n 3   # ordinary tasks whose hone
 
 ## The whip
 
-`/ferule:whip` opens a desk in the browser. What ferule stopped is pinned to the wall. Click.
+`/ferule:pet` puts her on the desktop (macOS). She sits on the corner of the Claude window and follows it; drag her out and she
+stays on the desktop. Click to whip, right-click to choose the session, the size and the sound, or to send her away. Until you do,
+she comes back with every session.
+
+![](docs/pet.png)
+
+**One lash makes the session check its own work.** A working session gets the order with its next tool result, an idle one is woken.
+The order lists what looks doubtful in the record: numbers without a source, tests that did not pass, checks that were changed, files
+that were replaced, code edited after the last test run. She must look at each point with a tool and report how many hold, are wrong
+or cannot be verified. The turn does not end before that; after three refusals it does, and you are told.
+
+The red number is what ferule stopped in that session. Click it and the slips unfold beside her; each lash stamps one.
+
+`/ferule:whip` opens the large desk in the browser instead, on any system.
 
 ![](docs/whip.jpg)
 
@@ -91,6 +104,9 @@ not say so.
 - Backups cover files up to 50 MB and are taken when a session starts, on file systems that can clone (APFS, Btrfs, XFS).
   Files changed after that come back in their older version. Nothing in the system temp folder is protected.
 - A hook takes about 0.05 to 0.1 s, about 0.2 s after a command in a folder with 66,000 files.
+- The self-check makes her look and count. Whether she judged a point rightly is still for you to read. Only sessions that
+  run ferule can be whipped.
+- The pet is compiled on first use and needs Apple's command line tools.
 - Data transcribed from images looks typed in, and is stopped until you allow it.
 
 ## Tests

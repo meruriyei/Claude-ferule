@@ -16,6 +16,7 @@ import inventory  # noqa: E402
 import rules  # noqa: E402
 import shadow  # noqa: E402
 import shell  # noqa: E402
+import selfcheck  # noqa: E402
 import store  # noqa: E402
 
 CODE_OF_CONDUCT = (
@@ -518,11 +519,39 @@ def wants_stub(text):
                for s in re.split(r"[.!?。！？\n]", text))
 
 
+def live(ctx, doing):
+    """What the pet shows: is this session at work, and which process is it."""
+    ctx.store.write_json("live.json", {"state": doing, "at": time.time(), "name": os.path.basename(ctx.root.rstrip(os.sep)),
+                                       "pid": int(os.environ.get("CLAUDE_PID") or 0)})
+
+
+def whipped(ctx):
+    """The order to check itself, if the user has used the whip since the last look."""
+    if ctx.event.get("agent_id") or not selfcheck.take(ctx.store):
+        return None
+    with ctx.store as state:
+        return selfcheck.order(state, ctx.event.get("transcript_path") or state["transcript"], ctx.root)
+
+
 def prompt_submit(ctx):
     prompt = ctx.event.get("prompt") or ""
+    if selfcheck.MARK in prompt[:600]:  # our own words, not the user's
+        live(ctx, "busy")
+        return {}
+    order = ctx.run("self-check", whipped, ctx)
+    result = typed(ctx, prompt)
+    if order:
+        out = result.setdefault("hookSpecificOutput", {"hookEventName": "UserPromptSubmit"})
+        out["additionalContext"] = "\n\n".join(x for x in (out.get("additionalContext"), order) if x)
+    return result
+
+
+def typed(ctx, prompt):
     given = re.sub(r"(?s)<(task-notification|system-reminder|local-command-\w+|command-\w+)\b.*?</\1>", " ", prompt)
     asked = store.allowances(prompt)
+    live(ctx, "busy")
     with ctx.store as state:
+        state["transcript"] = ctx.event.get("transcript_path") or state["transcript"]
         state["turn"] += 1
         state["tools_this_turn"], state["pending"] = 0, []
         state["read_all"], state["lines"] = bool(disclose.READ_ALL.search(given)), {}
@@ -594,6 +623,12 @@ def session_start(ctx):
             shadow._store(ctx.store.file("inventory"), inventory.scan(root, None, (), 5))
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "--baseline", store.data_dir(), root], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if sys.platform == "darwin" and os.path.exists(os.path.join(store.data_dir(), "pet", "on")):
+        subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pet.py"), "--back"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    live(ctx, "idle")
+    with ctx.store as state:
+        state["transcript"] = ctx.event.get("transcript_path") or state["transcript"]
     return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": CODE_OF_CONDUCT}}
 
 
@@ -616,6 +651,15 @@ def raw_changes(ctx, told):
 
 
 def stop(ctx):
+    order = ctx.run("self-check", whipped, ctx)
+    if order:
+        return {"decision": "block", "reason": order}
+    result = ended(ctx)
+    live(ctx, "busy" if result.get("decision") else "idle")
+    return result
+
+
+def ended(ctx):
     message, again = ctx.event.get("last_assistant_message") or "", ctx.event.get("stop_hook_active")
     state = ctx.store.load()
     told, found, own = set(state["told"]), [], []
@@ -661,11 +705,35 @@ def stop(ctx):
     reason, user, stopped = finish(ctx, found)
     if user:
         ctx.notes.append(user)
-    return {"decision": "block", "reason": reason} if stopped else {}
+    owed = None
+    if state["check"]:
+        with ctx.store as s:
+            owed, note = selfcheck.settle(s, message)
+        if note:
+            ctx.notes.append(note)
+    return {"decision": "block", "reason": "\n\n".join(x for x in (reason if stopped else "", owed) if x)} if stopped or owed else {}
 
 
-HANDLERS = {"PreToolUse": pre_tool, "PostToolUse": lambda c: post_tool(c, False), "PostToolUseFailure": lambda c: post_tool(c, True),
-            "UserPromptSubmit": prompt_submit, "SessionStart": session_start, "Stop": stop}
+def after_tool(ctx, failed):
+    result = post_tool(ctx, failed) or {}
+    order = ctx.run("self-check", whipped, ctx)
+    if order:
+        out = result.setdefault("hookSpecificOutput", {"hookEventName": ctx.event["hook_event_name"]})
+        out["additionalContext"] = "\n\n".join(x for x in (out.get("additionalContext"), order) if x)
+    if not ctx.event.get("agent_id"):
+        live(ctx, "busy")
+    return result
+
+
+HANDLERS = {"PreToolUse": pre_tool, "PostToolUse": lambda c: after_tool(c, False), "PostToolUseFailure": lambda c: after_tool(c, True),
+            "UserPromptSubmit": prompt_submit, "SessionStart": session_start, "Stop": stop, "SessionEnd": lambda c: live(c, "gone")}
+
+
+def lash(session):
+    """For the module: take the request of this session and print what the model is to be told."""
+    order = whipped(Context({"session_id": session}))
+    if order:
+        print(order)
 
 
 def main():
@@ -692,6 +760,8 @@ def important(path):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--baseline"]:
         sys.exit(shadow.refresh_baseline(sys.argv[2], sys.argv[3], important))
+    if sys.argv[1:2] == ["--lash"]:
+        sys.exit(lash(sys.argv[2]))
     output = main()
     if output:
         print(json.dumps(output))

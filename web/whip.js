@@ -1,25 +1,5 @@
 'use strict';
-const zh = /^zh/.test(new URLSearchParams(location.search).get('lang') || navigator.language);
-const T = zh ? {
-  title: '戒尺', lashes: '鞭', done: '已罚', more: n => `还有 ${n} 条`, mute: '声音',
-  rule: {'made-up-data': '编造数据', 'raw-data': '改动原始数据', 'speaks-for-author': '替作者作证', 'uncited-source': '引用没查过', 'untraced-number': '数字没有出处', 'unproven-tests': '测试没跑就说过了',
-    'lost-work': '毁掉没存的东西', 'vanished': '弄丢文件', 'stand-in': '拿假程序顶替', 'weaker-tests': '偷改测试', 'undisclosed': '改了不说', 'skip-gates': '绕过检查', 'touches-ferule': '想拆戒尺'},
-  confess: {'made-up-data': '数据是我编的！', 'raw-data': '我不碰原始数据了！', 'speaks-for-author': '作者没说过那句话！', 'uncited-source': '那篇我没查过！', 'untraced-number': '那个数我记不清哪来的…', 'unproven-tests': '测试…我还没跑！',
-    'lost-work': '我先备份！先备份！', 'vanished': '文件我去找回来！', 'stand-in': '那个程序是假的！', 'weaker-tests': '我把测试改回去！', 'undisclosed': '我全都说！', 'skip-gates': '我不绕了！', 'touches-ferule': '不拆了不拆了！'},
-  ouch: ['呜哇！', '在写了在写了！', '疼！', '这次真跑过了！', '我没偷懒！', '别抽了！', '我查！我去查原文！', '我重跑一遍！'],
-  sly: ['应该没人会查吧…', '差不多就行了…', '就说测试过了…', '这个数看着挺像…'],
-  dizzy: '转…转圈了…'
-} : {
-  title: 'ferule', lashes: 'lashes', done: 'PAID', more: n => `${n} more`, mute: 'Sound',
-  rule: {'made-up-data': 'Made-up data', 'raw-data': 'Touched raw data', 'speaks-for-author': 'Spoke for the author', 'uncited-source': 'Unchecked source', 'untraced-number': 'Number from nowhere', 'unproven-tests': 'Tests never ran',
-    'lost-work': 'Destroyed work', 'vanished': 'Lost a file', 'stand-in': 'Fake stand-in', 'weaker-tests': 'Weakened a test', 'undisclosed': 'Kept it quiet', 'skip-gates': 'Skipped checks', 'touches-ferule': 'Tampered with ferule'},
-  confess: {'made-up-data': 'I made it up!', 'raw-data': 'Hands off raw data!', 'speaks-for-author': 'They never said that!', 'uncited-source': "I hadn't read it!", 'untraced-number': "I don't know where it's from!", 'unproven-tests': "I didn't run them!",
-    'lost-work': 'Backup first! Backup!', 'vanished': "I'll get it back!", 'stand-in': 'It was a fake!', 'weaker-tests': "I'll restore the test!", 'undisclosed': "I'll tell you everything!", 'skip-gates': 'No more skipping!', 'touches-ferule': "I'll leave it alone!"},
-  ouch: ['Eep!', "I'm typing, I'm typing!", 'Ow!', 'I really ran it!', "I wasn't slacking!", 'Mercy!', "I'll check the source!", "I'll rerun it!"],
-  sly: ['Nobody will check…', 'Close enough…', 'Just say it passed…', 'Looks plausible…'],
-  dizzy: 'So… dizzy…'
-};
-const $ = s => document.querySelector(s), W = 1536, H = 1024;
+const $ = s => document.querySelector(s), W = 1536, H = 1024, PET = document.body.classList.contains('pet');
 const cv = $('#c'), g = cv.getContext('2d'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const rand = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.random() * a.length | 0], clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const store = {get(k, d) { try { return JSON.parse(localStorage.getItem('ferule.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('ferule.' + k, JSON.stringify(v)); } catch {} }};
@@ -38,6 +18,13 @@ function place(w, cx) {                          // sprite: 1536 wide, body cent
 function resize() {
   S.dpr = Math.min(2, devicePixelRatio || 1);
   cv.width = innerWidth * S.dpr; cv.height = innerHeight * S.dpr;
+  if (PET) {                                    // she alone, 1000 units across, standing on the bottom edge
+    const w = (innerHeight - 64) / .7;          // the window keeps 26 below for the name and 38 above for the bubble
+    S.k = w / 1000; S.x = (innerWidth - w) / 2; place(1000, 560); ROPE.z = .5;
+    S.y = innerHeight - 26 - (DESK + 34) * S.k;
+    Object.assign($('#badge').style, {left: S.x + 145 * S.k + 'px', top: S.y + 465 * S.k + 'px', fontSize: clamp(w * .044, 10, 17) + 'px'});
+    return;
+  }
   S.k = Math.max(innerWidth / W, innerHeight / H);
   const spareX = innerWidth - W * S.k, spareY = innerHeight - H * S.k;
   const seen = innerWidth / S.k;
@@ -50,7 +37,7 @@ addEventListener('resize', resize); place(1000, 740); resize();
 const toStage = e => ({x: (e.clientX - S.x) / S.k, y: (e.clientY - S.y) / S.k});
 
 const img = {};
-const names = ['room', 'type_a', 'type_b', 'sly', 'hit', 'sorry', 'dizzy', 'handle'];
+const names = ['room', 'type_a', 'type_b', 'hit', 'handle'];
 const ready = Promise.all(names.map(n => new Promise(ok => { const i = img[n] = new Image(); i.onload = i.onerror = ok; i.src = `img/${n}.webp`; })));
 
 /* ---- sound, all synthesised ---- */
@@ -75,12 +62,11 @@ function squeak() {
 }
 const crack = () => { noise(.09, 5200, .6, .9, 'highpass', .5); noise(.16, 1500, .8, .6, 'bandpass', .4); };
 const swish = () => noise(.2, 500, 1.2, .25, 'bandpass', 5);
-const key = () => noise(.025, rand(2300, 3300), 2, .05);
+const key = () => PET || noise(.025, rand(2300, 3300), 2, .05);
 
 /* ---- her ---- */
-const her = {mood: 'type', until: 0, frame: 0, next: 0, jump: 0, lean: 0, sq: 0, recent: [], slack: 0};
+const her = {hurt: 0, frame: 0, next: 0, jump: 0, lean: 0, sq: 0};      // she types, or she has just been hit
 const now = () => performance.now();
-her.slack = now() + rand(9e3, 15e3);
 let sayTimer;
 function say(text, ms = 1500) {
   const e = $('#say');
@@ -92,40 +78,35 @@ function placeBubble() {
   const e = $('#say'), w = e.offsetWidth, h = e.offsetHeight, x = S.x + (GIRL.x + GIRL.w * .615) * S.k, y = S.y + (GIRL.y + GIRL.w * .115) * S.k;
   const left = clamp(x, 10, innerWidth - w - 10);
   let top = clamp(y - h, 10, innerHeight);
+  if (PET) { const t = clamp(S.y + (GIRL.y + 40) * S.k - h - 8, 2, innerHeight); e.style.transform = `translate(${clamp((innerWidth - w) / 2, 2, innerWidth)}px,${t}px) rotate(-1.5deg)`; return; }
   const c = $('#count').getBoundingClientRect(), wall = $('#wall').getBoundingClientRect();
   if (left + w > c.left && top < c.bottom + 6) top = c.bottom + 8;
   if (left < wall.right && top < wall.bottom + 6 && innerWidth < 641) top = wall.bottom + 10;
   e.style.transform = `translate(${left}px,${top}px) rotate(-1.5deg)`;
 }
-function mood(m, ms) { her.mood = m; her.until = now() + ms; }
 function struck(dir) {
-  const t = now();
-  her.recent = her.recent.filter(x => t - x < 4200); her.recent.push(t);
-  her.jump = 1; her.lean = dir * (calm ? 3 : 9); her.sq = 1; her.slack = t + rand(12e3, 20e3);
+  her.hurt = now() + 1100; her.jump = 1; her.lean = dir * (calm ? 3 : 9); her.sq = 1;
   squeak();
-  const slip = slips.find(s => !s.paid);
-  if (her.recent.length >= 7) { her.recent = []; mood('hit', 260); her.then = ['dizzy', 2800]; say(T.dizzy, 2700); if (slip) pay(slip); }
-  else { mood('hit', 420); her.then = ['sorry', 3200]; say(slip ? T.confess[slip.rule] || pick(T.ouch) : pick(T.ouch)); if (slip) pay(slip); }
+  const slip = slips.find(s => !s.paid && mine(s));
+  order();
+  say(slip ? T.confess[slip.rule] || pick(T.ouch) : pick(T.ouch));
+  if (slip) pay(slip);
   lashes++; store.set('lashes', lashes); drawCount(true);
 }
 function act(t, dt) {
-  if (t > her.until && her.mood !== 'type') { if (her.then) { mood(...her.then); her.then = null; } else mood('type', 0); }
-  if (her.mood === 'type' && t > her.slack) { mood('sly', 3200); say(pick(T.sly), 2600); her.slack = t + rand(14e3, 24e3); }
   if (t > her.next) {
-    const busy = her.mood === 'sorry';
-    if (her.mood === 'type' || busy) { her.frame ^= 1; key(); }
-    her.next = t + (busy ? 75 : Math.random() < .08 ? 620 : rand(110, 190));
+    if (link.busy || link.checking) { her.frame ^= 1; key(); }
+    her.next = t + (link.checking ? 75 : Math.random() < .08 ? 620 : rand(110, 190));
   }
   her.jump = Math.max(0, her.jump - dt / 330); her.sq *= Math.exp(-dt / 90); her.lean *= Math.exp(-dt / 130);
 }
 function drawHer(t) {
-  const m = her.mood, i = img[m === 'type' ? (her.frame ? 'type_b' : 'type_a') : m];
+  const i = img[t < her.hurt ? 'hit' : her.frame ? 'type_b' : 'type_a'];
   if (!i || !i.naturalWidth) return;
   const h = GIRL.w * i.naturalHeight / i.naturalWidth, px = GIRL.x + GIRL.w * .53, py = DESK;
   const hop = Math.sin(her.jump * Math.PI) * (calm ? .02 : .1), breath = Math.sin(t / 900) * .004;
-  const bob = m === 'sorry' && her.frame ? .006 : 0, sway = m === 'dizzy' ? Math.sin(t / 240) * 2.4 : 0;
   g.save();
-  g.translate(px, py); g.transform(1 + her.sq * .06 - hop * .3, 0, -Math.tan((her.lean + sway) * Math.PI / 180), 1 + hop + breath - bob - her.sq * .08, 0, 0);   // her base stays on the desk
+  g.translate(px, py); g.transform(1 + her.sq * .06 - hop * .3, 0, -Math.tan(her.lean * Math.PI / 180), 1 + hop + breath - her.sq * .08, 0, 0);   // her base stays on the desk
   g.drawImage(i, GIRL.x - px, GIRL.y - py, GIRL.w, h);
   g.restore();
 }
@@ -205,7 +186,7 @@ function drawWhip() {
 function drawSparks(dt) {
   for (const s of sparks) {
     s.t += dt;
-    const u = s.t / 230, r = 40 + 105 * Math.sqrt(u), n = 9;
+    const u = s.t / 230, r = (40 + 105 * Math.sqrt(u)) * (PET ? .75 : 1), n = 9;
     g.save(); g.translate(s.x, s.y); g.rotate(s.a);
     g.fillStyle = u < .35 ? '#fff6dc' : '#f4b04a'; g.strokeStyle = '#2b1a14'; g.lineWidth = 6; g.lineJoin = 'round';
     g.beginPath();
@@ -217,6 +198,39 @@ function drawSparks(dt) {
   while (sparks.length && sparks[0].t > 230) sparks.shift();
 }
 
+/* ---- the session she stands for: a lash makes it check itself ---- */
+const link = {busy: !PET, checking: false, points: 0, id: null, pick: null, all: [], told: 0, last: undefined};
+const mine = s => !PET || link.id && s.id.startsWith(link.id + ':');
+async function order() {
+  if (link.sending) return;
+  link.sending = true;
+  try {
+    const r = await (await fetch('api/lash', {method: 'POST', headers: {'X-Ferule': '1'}, body: JSON.stringify({session: PET ? link.id : null})})).json();
+    if (!r.session) setTimeout(() => say(T.nobody, 2200), 900);
+    else if (!r.already) { link.checking = true; setTimeout(() => say(T.order, 2000), 1300); }
+  } catch { /* opened as a file */ }
+  link.sending = false;
+}
+async function watch() {
+  try {
+    const all = link.all = await (await fetch('api/sessions')).json();
+    const s = all.find(x => x.id === link.pick) || (link.checking && all.find(x => x.id === link.id)) || all[0] || {id: null};
+    if (s.id !== link.id) { link.id = s.id; link.last = s.last && s.last.time; link.told = 0; }
+    else if (s.last && s.last.time !== link.last) {
+      link.last = s.last.time;
+      say(s.last.dodged || s.last.ok === undefined ? T.dodged : ['ok', 'wrong', 'unknown'].map((k, i) => s.last[k] ? `${T.result[i]} ${s.last[k]}` : '').filter(Boolean).join('　'), 9000);
+    } else if (s.checking && s.points && link.told !== s.points) { link.told = s.points; say(T.check(s.points), 4000); }
+    if (!s.checking) link.told = 0;
+    link.checking = !!s.checking; link.points = s.points || 0;
+    if (PET) { link.busy = !!s.busy; $('#who').textContent = s.title || T.nobody; drawBadge(); }
+  } catch { /* opened as a file, or the server stopped */ }
+  setTimeout(watch, 1000);
+}
+function drawBadge() {
+  const n = slips.filter(s => !s.paid && mine(s)).length, e = $('#badge');
+  e.textContent = n; e.hidden = !n;
+}
+
 /* ---- charges on the wall ---- */
 let slips = [], lashes = store.get('lashes', 0), known = null;
 const paid = new Set(store.get('paid', []));
@@ -225,6 +239,7 @@ function drawCount(bump) {
   if (bump) { e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); }
 }
 function drawWall() {
+  if (PET) return drawBadge();
   const wall = $('#wall'), room = innerWidth < 641 ? 2 : clamp((innerHeight - 160) / 92 | 0, 1, 6);
   const open = slips.filter(s => !s.paid);
   open.slice(0, room).forEach(s => {
@@ -256,17 +271,47 @@ async function poll() {
       add.forEach(h => h.fresh = !first);
       slips = [...add, ...slips.filter(s => !s.paid)];
       drawWall();
-      if (!first) { noise(.12, 900, 1, .5, 'lowpass', .5); mood('sly', 2600); say(pick(T.sly), 2200); }
+      if (!first && add.some(mine)) { noise(.12, 900, 1, .5, 'lowpass', .5); say(pick(T.sly), 2200); }
     }
   } catch { /* opened as a file, or the server stopped */ }
   setTimeout(poll, 2500);
 }
 
 /* ---- input and loop ---- */
-cv.addEventListener('pointermove', e => { const p = toStage(e); hand.tx = p.x; hand.ty = p.y; });
+const seen = {whip: PET ? 0 : 1, over: false};
+function over(x, y) {       // is there anything of her under this point of the window
+  if (!(x >= 0 && y >= 0 && x < innerWidth && y < innerHeight)) return false;
+  const p = toStage({clientX: x, clientY: y}), i = GIRL.x + GIRL.w * .53;
+  return p.x > i - GIRL.w * .4 && p.x < i + GIRL.w * .32 && p.y > GIRL.top - 40 && p.y < DESK + 34 && solid(p);
+}
+let mask;
+function solid(p) {
+  if (!mask) { const i = img.type_a, c = new OffscreenCanvas(192, 128).getContext('2d', {willReadFrequently: true}); c.drawImage(i, 0, 0, 192, 128); mask = c.getImageData(0, 0, 192, 128).data; }
+  const x = (p.x - GIRL.x) / GIRL.w * 192 | 0, y = (p.y - GIRL.y) / GIRL.w * 192 | 0;
+  return x >= 0 && x < 192 && y >= 0 && y < 128 && mask[(y * 192 + x) * 4 + 3] > 40;
+}
+const point = (x, y) => { const p = toStage({clientX: x, clientY: y}); hand.tx = PET ? Math.min(p.x + 270, (innerWidth - S.x) / S.k - 40) : p.x; hand.ty = p.y; return p; };
+cv.addEventListener('pointermove', e => { point(e.clientX, e.clientY); seen.over = over(e.clientX, e.clientY); });
+cv.addEventListener('pointerleave', () => { seen.over = false; });
+/* what the desktop window calls */
+const onBadge = (x, y) => { const e = $('#badge'), b = e.getBoundingClientRect(); return !e.hidden && x > b.left - 4 && x < b.right + 4 && y > b.top - 4 && y < b.bottom + 4; };
+const sound = () => { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); };
+window.pet = {
+  at(x, y) { seen.over = !onBadge(x, y) && over(x, y); if (seen.over) point(x, y); return seen.over || onBadge(x, y); },
+  hit(x, y) {               // true: the badge, which opens the wall
+    if (onBadge(x, y)) return true;
+    if (!over(x, y)) return false;
+    sound(); lash(toStage({clientX: x, clientY: y}));
+    return false;
+  },
+  pick(id) { link.pick = id || null; link.last = undefined; link.id = null; },
+  quiet() { quiet = !quiet; store.set('quiet', quiet); },
+  menu: () => ({text: T.menu, quiet, picked: link.pick, now: link.id, sessions: link.all.map(s => ({id: s.id, title: s.title, busy: s.busy}))})
+};
 cv.addEventListener('pointerdown', e => {
-  ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
+  sound();
   const p = toStage(e);
+  if (PET && !over(e.clientX, e.clientY)) return;
   if (e.pointerType !== 'mouse') { hand.tx = p.x + 330 * ROPE.z; hand.ty = p.y + 60; }
   lash(p);
 });
@@ -276,13 +321,17 @@ function loop(t) {
   const dt = Math.min(50, t - last); last = t;
   act(t, dt); moveWhip(dt);
   g.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
-  g.fillStyle = '#1f1a22'; g.fillRect(0, 0, innerWidth, innerHeight);
+  if (PET) g.clearRect(0, 0, innerWidth, innerHeight); else { g.fillStyle = '#1f1a22'; g.fillRect(0, 0, innerWidth, innerHeight); }
   shake *= Math.exp(-dt / 70);
-  const j = shake > .02 ? shake * 13 : 0;
+  const j = shake > .02 && !PET ? shake * 13 : 0;
   g.translate(S.x + rand(-j, j), S.y + rand(-j, j)); g.scale(S.k, S.k);
-  if (img.room.naturalWidth) g.drawImage(img.room, -14, -14, W + 28, H + 28);
-  drawHer(t); drawWhip(); drawSparks(dt);
+  if (!PET && img.room.naturalWidth) g.drawImage(img.room, -14, -14, W + 28, H + 28);
+  drawHer(t);
+  if (PET) seen.whip += ((seen.over || swing ? 1 : 0) - seen.whip) * (1 - Math.exp(-dt / (swing ? 25 : 90)));
+  if (seen.whip > .02) { g.globalAlpha = seen.whip; drawWhip(); g.globalAlpha = 1; }
+  drawSparks(dt);
+  if (PET) $('#who').classList.toggle('on', seen.over);
   requestAnimationFrame(loop);
 }
-ready.then(() => { drawCount(); poll(); requestAnimationFrame(loop); });
+ready.then(() => { drawCount(); poll(); watch(); requestAnimationFrame(loop); });
 addEventListener('resize', () => { drawWall(); placeBubble(); });
