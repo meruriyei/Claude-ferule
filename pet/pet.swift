@@ -4,7 +4,7 @@ import WebKit
 
 let CLAUDE = "com.anthropic.claudefordesktop"
 let SIZES: [(String, CGFloat)] = [("small", 150), ("medium", 210), ("large", 300)]     // her width with the whip; the window is wider for the bubble
-let base = CommandLine.arguments[1], icon = CommandLine.arguments[2], query = CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : ""
+let base = CommandLine.arguments[1], icon = CommandLine.arguments[2], offSwitch = CommandLine.arguments[3], query = CommandLine.arguments.count > 4 ? CommandLine.arguments[4] : ""
 let saved = UserDefaults(suiteName: "ferule-pet")!
 
 /// Takes the mouse for the page: a click is a lash, a drag moves the window.
@@ -79,7 +79,7 @@ final class Wall: NSObject, WKScriptMessageHandler {
         let h = min(height, 400, area.height - 20), inset = (f.width - 64) * 0.1
         let left = f.minX - width + inset, right = f.maxX - inset
         let x = left >= area.minX ? left : min(right, area.maxX - width)
-        let y = max(area.minY, min(f.minY + 22, area.maxY - h))
+        let y = max(area.minY, min(f.minY, area.maxY - h))
         panel.setFrame(NSRect(x: x, y: y, width: width, height: h), display: true)
         if panel.parent == nil { panel.alphaValue = 0; pet.panel.addChildWindow(panel, ordered: .above) }
     }
@@ -125,7 +125,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return p
     }
     static func clean(_ id: String?) -> String { (id ?? "").filter { $0.isLetter || $0.isNumber || "._-".contains($0) } }
-    static func size(_ w: CGFloat) -> NSSize { NSSize(width: max(w, 200), height: (w * 0.7).rounded() + 64) }
+    static func size(_ w: CGFloat) -> NSSize { NSSize(width: max(w, 200), height: (w * 0.7).rounded() + 42) }
     func call(_ js: String, _ done: ((Any?) -> Void)? = nil) { web.evaluateJavaScript(js) { v, _ in done?(v) } }
 
     func beat() {
@@ -203,6 +203,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let sizes = NSMenu()
         for (name, w) in SIZES { add(sizes, label(name), #selector(resize(_:)), name, on: panel.frame.size == Pet.size(w)) }
         let size = NSMenuItem(title: label("size"), action: nil, keyEquivalent: ""); size.submenu = sizes; menu.addItem(size)
+        add(menu, label("ferule"), #selector(toggleFerule), on: !FileManager.default.fileExists(atPath: offSwitch))
         add(menu, label("sound"), #selector(sound), on: !(d["quiet"] as? Bool ?? false))
         add(menu, label("wall"), #selector(toggleWall), on: wall.isOpen)
         menu.addItem(.separator())
@@ -220,6 +221,11 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let f = panel.frame, s = Pet.size(w)
         panel.setFrame(NSRect(x: f.maxX - s.width, y: f.minY, width: s.width, height: s.height), display: true)
         remember()
+    }
+    /// While this file is there the hooks say nothing and a lash is only a lash. Not on the network: Claude must not find the switch.
+    @objc func toggleFerule() {
+        let files = FileManager.default
+        if files.fileExists(atPath: offSwitch) { try? files.removeItem(atPath: offSwitch) } else { files.createFile(atPath: offSwitch, contents: nil) }
     }
     @objc func sound() { call("pet.quiet()") }
     @objc func toggleWall() { wall.toggle() }

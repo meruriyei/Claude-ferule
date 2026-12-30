@@ -67,11 +67,10 @@ The order lists what looks doubtful in the record: numbers without a source, tes
 that were replaced, code edited after the last test run. She must look at each point with a tool and report how many hold, are wrong
 or cannot be verified. The turn does not end before that; after three refusals it does, and you are told.
 
+Untick **ferule** in her menu to switch everything off: a lash is then only a lash, and no hook stops, asks or says anything, so
+neither costs a token. It stays off, in every session, until you tick it again.
+
 The red number is what ferule stopped in that session. Click it and the slips unfold beside her; each lash stamps one.
-
-`/ferule:whip` opens the large desk in the browser instead, on any system.
-
-![](docs/whip.jpg)
 
 ## What it changed
 

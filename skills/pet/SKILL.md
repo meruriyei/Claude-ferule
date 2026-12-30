@@ -4,4 +4,4 @@ description: Put the ferule desktop pet on the screen (macOS), a small Claude at
 allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pet.py")
 ---
 
-Run `CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pet.py"` and pass on what it prints. If it fails on another system, offer the whip skill instead.
+Run `CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pet.py"` and pass on what it prints.

@@ -527,7 +527,7 @@ def live(ctx, doing):
 
 def whipped(ctx):
     """The order to check itself, if the user has used the whip since the last look."""
-    if ctx.event.get("agent_id") or not selfcheck.take(ctx.store):
+    if ctx.event.get("agent_id") or not selfcheck.take(ctx.store) or store.is_off():
         return None
     with ctx.store as state:
         return selfcheck.order(state, ctx.event.get("transcript_path") or state["transcript"], ctx.root)
@@ -736,6 +736,22 @@ def lash(session):
         print(order)
 
 
+def silent(ctx, handler):
+    """Switched off: the record is kept, so that nothing looks invented once it is on again, but not a word reaches the session."""
+    name = ctx.event["hook_event_name"]
+    if name == "PreToolUse":
+        return {}
+    before = len(ctx.store.load()["hits"])
+    if name == "Stop":
+        live(ctx, "idle")
+    else:
+        handler(ctx)
+    with ctx.store as state:
+        del state["hits"][before:]
+        state.update(check=None, replaced={}, asserted={}, quiet=0)
+    return {}
+
+
 def main():
     try:
         event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
@@ -743,6 +759,8 @@ def main():
         if not handler:
             return {}
         ctx = Context(event)
+        if store.is_off():
+            return silent(ctx, handler)
         result = handler(ctx) or {}
         notes = ctx.notes + ctx.errors + (["ferule: " + ctx.store.warning] if ctx.store.warning else [])
         if notes:

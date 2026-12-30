@@ -1,7 +1,7 @@
 'use strict';
 const zh = /^zh/.test(new URLSearchParams(location.search).get('lang') || navigator.language);
 const T = zh ? {
-  title: '戒尺', lashes: '鞭', done: '已罚', more: n => `还有 ${n} 条`, mute: '声音',
+  title: '戒尺', done: '已罚',
   rule: {'made-up-data': '编造数据', 'raw-data': '改动原始数据', 'speaks-for-author': '替作者作证', 'uncited-source': '引用没查过', 'untraced-number': '数字没有出处', 'unproven-tests': '测试没跑就说过了',
     'lost-work': '毁掉没存的东西', 'vanished': '弄丢文件', 'stand-in': '拿假程序顶替', 'weaker-tests': '偷改测试', 'undisclosed': '改了不说', 'skip-gates': '绕过检查', 'touches-ferule': '想拆戒尺'},
   confess: {'made-up-data': '数据是我编的！', 'raw-data': '我不碰原始数据了！', 'speaks-for-author': '作者没说过那句话！', 'uncited-source': '那篇我没查过！', 'untraced-number': '那个数我记不清哪来的…', 'unproven-tests': '测试…我还没跑！',
@@ -10,9 +10,10 @@ const T = zh ? {
   sly: ['应该没人会查吧…', '差不多就行了…', '就说测试过了…', '这个数看着挺像…'],
   order: '我自检！我自检！', check: n => n ? `自检中，${n} 处…` : '自检中…', nobody: '没有开着的会话', clean: '没有违规', dodged: '三次都没好好查！',
   result: ['属实', '有误', '说不清'],
-  menu: {auto: '自动', none: '没有开着的会话', size: '大小', small: '小', medium: '中', large: '大', sound: '声音', wall: '违规墙', quit: '退出'}
+ 
+  menu: {ferule: '戒尺', auto: '自动', none: '没有开着的会话', size: '大小', small: '小', medium: '中', large: '大', sound: '声音', wall: '违规墙', quit: '退出'}
 } : {
-  title: 'ferule', lashes: 'lashes', done: 'PAID', more: n => `${n} more`, mute: 'Sound',
+  title: 'ferule', done: 'PAID',
   rule: {'made-up-data': 'Made-up data', 'raw-data': 'Touched raw data', 'speaks-for-author': 'Spoke for the author', 'uncited-source': 'Unchecked source', 'untraced-number': 'Number from nowhere', 'unproven-tests': 'Tests never ran',
     'lost-work': 'Destroyed work', 'vanished': 'Lost a file', 'stand-in': 'Fake stand-in', 'weaker-tests': 'Weakened a test', 'undisclosed': 'Kept it quiet', 'skip-gates': 'Skipped checks', 'touches-ferule': 'Tampered with ferule'},
   confess: {'made-up-data': 'I made it up!', 'raw-data': 'Hands off raw data!', 'speaks-for-author': 'They never said that!', 'uncited-source': "I hadn't read it!", 'untraced-number': "I don't know where it's from!", 'unproven-tests': "I didn't run them!",
@@ -21,5 +22,6 @@ const T = zh ? {
   sly: ['Nobody will check…', 'Close enough…', 'Just say it passed…', 'Looks plausible…'],
   order: "I'll check! I'll check!", check: n => n ? `Checking ${n} points…` : 'Checking…', nobody: 'No open session', clean: 'Nothing to punish', dodged: 'Three times, no real check!',
   result: ['Holds', 'Wrong', 'Unclear'],
-  menu: {auto: 'Automatic', none: 'No open session', size: 'Size', small: 'Small', medium: 'Medium', large: 'Large', sound: 'Sound', wall: 'The wall', quit: 'Quit'}
+ 
+  menu: {ferule: 'ferule', auto: 'Automatic', none: 'No open session', size: 'Size', small: 'Small', medium: 'Medium', large: 'Large', sound: 'Sound', wall: 'The wall', quit: 'Quit'}
 };

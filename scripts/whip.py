@@ -1,14 +1,11 @@
-#!/usr/bin/env python3
-"""Open the desk: every rule Claude breaks is pinned to the wall, and there is a whip. A lash makes the session check itself.
-
-    whip.py [--port N] [--no-open]
-"""
-import argparse, glob, json, os, re, sys, threading, time, webbrowser
+"""What the pet talks to: the open sessions, what ferule stopped in them, and the whip. Listens on this machine only."""
+import glob, json, os, re, sys, time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 import selfcheck
+import store
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web')
 
@@ -71,7 +68,9 @@ def sessions():
 
 
 def lash(sid=None):
-    """Whip one session, the first by default. A session already checking itself is not asked twice."""
+    """Whip one session, the first by default. A session already checking itself is not asked twice, and none while ferule is off."""
+    if store.is_off():
+        return {'session': None, 'off': True}
     for s in sessions():
         if not sid or s['id'] == sid:
             if not s['checking']:
@@ -114,7 +113,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/api/hits':
             return self.answer(hits())
         if path == '/api/sessions':
-            return self.answer([{k: v for k, v in s.items() if k != 'folder'} for s in sessions()])
+            return self.answer({'off': store.is_off(), 'sessions': [{k: v for k, v in s.items() if k != 'folder'} for s in sessions()]})
         return super().do_GET()
 
     def do_POST(self):
@@ -143,22 +142,3 @@ def serve(port):
     except OSError:
         server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     return server, 'http://127.0.0.1:%d/' % server.server_address[1]
-
-
-def main():
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument('--port', type=int, default=8377)
-    a.add_argument('--no-open', action='store_true')
-    v = a.parse_args()
-    server, url = serve(v.port)
-    print(url, flush=True)
-    if not v.no_open:
-        threading.Timer(.3, webbrowser.open, [url]).start()
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-
-
-if __name__ == '__main__':
-    main()

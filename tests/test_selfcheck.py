@@ -84,6 +84,24 @@ class SelfCheck(helpers.HookCase):
         self.assertEqual(self.hook("UserPromptSubmit", prompt="The ferule plugin sent a message:\n" + first.stdout), {})
         self.assertEqual(self.state()["turn"], turn)
 
+    def test_switched_off_not_a_word_and_back_on_without_false_alarms(self):
+        self.prompt("hi")
+        self.whip()
+        switch = os.path.join(self.data, "off")
+        open(switch, "w").close()
+        start = self.hook("SessionStart", source="startup")
+        self.assertEqual((start, self.look(), self.prompt("go on"), self.ran("python3 a.py", "accuracy 0.8731")), ({}, {}, {}, {}))
+        self.assertEqual(self.bash("git reset --hard"), {})
+        self.assertEqual(self.stop("All 12 tests pass. Accuracy is 0.9412."), {})
+        self.assertEqual(self.state()["hits"], [])
+        os.remove(switch)
+        self.assertEqual(self.stop("Accuracy is 0.8731."), {})
+        self.assertIn("untraced-number", self.stop("Accuracy is 0.9412.")["reason"])
+
+    def test_the_model_cannot_reach_the_switch(self):
+        self.prompt("hi")
+        self.denied(self.bash("touch '%s'" % os.path.join(self.data, "off")), "touches-ferule")
+
     def test_points_at_what_the_record_shows(self):
         self.write("a.py", "x = 1\n")
         state = dict(self.empty(), asserted={"t.py": ["== 3", "== 4"]}, replaced={"out.csv": "overwritten by cp"}, touched=[self.path("a.py")],

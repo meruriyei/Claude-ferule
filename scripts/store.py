@@ -21,6 +21,11 @@ def data_dir():
     return os.environ.get("CLAUDE_PLUGIN_DATA") or os.path.expanduser("~/.claude/plugins/data/ferule")
 
 
+def is_off():
+    """The user's switch in the menu of the pet: nothing is stopped, asked or said until it is back on."""
+    return os.path.exists(os.path.join(data_dir(), "off"))
+
+
 class Store:
     def __init__(self, session_id, base=None):
         self.dir = os.path.join(base or data_dir(), "sessions", re.sub(r"[^\w.-]", "_", session_id or "unknown"))

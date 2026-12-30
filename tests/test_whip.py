@@ -32,7 +32,7 @@ class Whip(unittest.TestCase):
         url = 'http://127.0.0.1:%d/' % server.server_address[1]
         with urllib.request.urlopen(url + 'api/hits') as r:
             self.assertEqual(len(json.load(r)), 2)
-        with urllib.request.urlopen(url) as r:
+        with urllib.request.urlopen(url + 'pet.html') as r:
             self.assertIn(b'whip.js', r.read())
         for bad in ('../scripts/whip.py', '%2e%2e/scripts/whip.py'):
             with self.assertRaises(urllib.error.HTTPError):
@@ -59,6 +59,12 @@ class Whip(unittest.TestCase):
         self.assertEqual(whip.lash('a')['session'], 'a')
         self.assertTrue(os.path.exists(idle))
         self.assertIsNone(whip.lash('../a')['session'])
+
+    def test_no_order_while_off(self):
+        path = self.open_session('b', 'busy')
+        open(os.path.join(self.tmp.name, 'off'), 'w').close()
+        self.assertEqual(whip.lash(), {'session': None, 'off': True})
+        self.assertFalse(os.path.exists(path))
 
     def test_only_our_own_page_can_whip(self):
         path = self.open_session('b', 'busy')

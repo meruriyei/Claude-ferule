@@ -59,14 +59,16 @@ def run(program):
         return
     server, url = whip.serve(8378)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    if subprocess.run([program, url, os.path.join(whip.WEB, "img", "icon.png")]).returncode == SENT_AWAY:
+    if subprocess.run([program, url, os.path.join(whip.WEB, "img", "icon.png"), os.path.join(store.data_dir(), "off")]).returncode == SENT_AWAY:
         os.remove(os.path.join(home(), "on"))
     lock.close()
 
 
 def main():
     if sys.platform != "darwin":
-        sys.exit("ferule: the pet needs macOS. scripts/whip.py opens the same desk in a browser.")
+        sys.exit("ferule: the pet needs macOS.")
+    dirs = sorted(whip.data_dirs(), key=os.path.getmtime)
+    os.environ.setdefault("CLAUDE_PLUGIN_DATA", dirs[-1] if dirs else store.data_dir())     # by hand: where the plugin keeps its records
     flag = os.path.join(home(), "on")
     if sys.argv[1:2] == ["--run"]:
         return run(sys.argv[2])
