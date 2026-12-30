@@ -205,6 +205,9 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let size = NSMenuItem(title: label("size"), action: nil, keyEquivalent: ""); size.submenu = sizes; menu.addItem(size)
         add(menu, label("ferule"), #selector(toggleFerule), on: !FileManager.default.fileExists(atPath: offSwitch))
         add(menu, label("sound"), #selector(sound), on: !(d["quiet"] as? Bool ?? false))
+        let tongues = NSMenu()
+        for (id, title) in [("zh", "中文"), ("en", "English")] { add(tongues, title, #selector(speak(_:)), id, on: d["lang"] as? String == id) }
+        let tongue = NSMenuItem(title: label("lang"), action: nil, keyEquivalent: ""); tongue.submenu = tongues; menu.addItem(tongue)
         add(menu, label("wall"), #selector(toggleWall), on: wall.isOpen)
         menu.addItem(.separator())
         add(menu, label("quit"), #selector(quit))
@@ -226,6 +229,13 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleFerule() {
         let files = FileManager.default
         if files.fileExists(atPath: offSwitch) { try? files.removeItem(atPath: offSwitch) } else { files.createFile(atPath: offSwitch, contents: nil) }
+    }
+    @objc func speak(_ i: NSMenuItem) {
+        guard let id = i.representedObject as? String, ["zh", "en"].contains(id) else { return }
+        call("pet.speak('\(id)')") { [self] _ in
+            call("pet.menu()") { [self] v in state = v as? [String: Any] ?? state }
+            if wall.isOpen { wall.fill() }
+        }
     }
     @objc func sound() { call("pet.quiet()") }
     @objc func toggleWall() { wall.toggle() }

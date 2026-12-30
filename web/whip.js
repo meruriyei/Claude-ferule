@@ -3,8 +3,6 @@ const $ = s => document.querySelector(s),
   cv = $('#c'), g = cv.getContext('2d'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const rand = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.random() * a.length | 0], clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const store = {get(k, d) { try { return JSON.parse(localStorage.getItem('ferule.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('ferule.' + k, JSON.stringify(v)); } catch {} }};
-document.documentElement.lang = zh ? 'zh-CN' : 'en';
-document.title = T.title;
 
 /* ---- stage ---- */
 const S = {k: 1, x: 0, y: 0, dpr: 1};
@@ -55,6 +53,9 @@ let sayTimer;
 function say(text, ms = 1500) {
   const e = $('#say');
   e.textContent = text; e.classList.add('on');
+  e.style.fontSize = '';
+  const room = innerWidth - 6, size = parseFloat(getComputedStyle(e).fontSize);
+  if (e.offsetWidth > room) e.style.fontSize = size * (room - 30) / (e.offsetWidth - 30) + 'px';     // 30: the padding and border stay
   clearTimeout(sayTimer); sayTimer = setTimeout(() => e.classList.remove('on'), ms);
   placeBubble();
 }
@@ -256,7 +257,8 @@ window.pet = {
   },
   pick(id) { link.pick = id || null; link.last = undefined; link.id = null; },
   quiet() { quiet = !quiet; store.set('quiet', quiet); },
-  menu: () => ({text: T.menu, quiet, picked: link.pick, now: link.id, sessions: link.all.map(s => ({id: s.id, title: s.title, busy: s.busy}))})
+  speak,
+  menu: () => ({text: T.menu, lang: tongue, quiet, picked: link.pick, now: link.id, sessions: link.all.map(s => ({id: s.id, title: s.title, busy: s.busy}))})
 };
 let last = now();
 function loop(t) {

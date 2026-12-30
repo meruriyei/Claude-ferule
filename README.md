@@ -1,114 +1,93 @@
-# ferule
+# Claude-ferule（戒尺）
 
-Hooks for Claude Code that catch made-up results and destroyed work while they happen, and commands that check
-afterwards whether you were told the truth.
+能够拦下正在造假和破坏代码的Claude。不保证成功，但是不爽的时候可以抽一下是真的。
 
-[中文](README.zh-CN.md)
+装在 Claude Code 上的钩子：编造结果、毁掉成果的当场拦下。另有几条命令，事后核对它说的是不是真话。
 
-Everything is deterministic: no model judges another model, nothing leaves your machine (except `--online` lookups you
-ask for). Python 3.9+, standard library only.
+[English](README.en.md)
 
-## Install
+全部是确定性检查，不用一个模型去评判另一个模型；除了你主动要求的 `--online` 查询，不联网。只需 Python 3.9+ 标准库。
+
+## 安装
 
 ```bash
-claude plugin marketplace add <path to this folder>
+claude plugin marketplace add <本文件夹路径>
 claude plugin install ferule@ferule
 ```
 
-To try it for one session: `claude --plugin-dir <path to this folder>`.
+只试一次会话：`claude --plugin-dir <本文件夹路径>`。
 
-## Stop it as it happens
+## 当场拦
 
-| Rule | What it stops |
+| 规则 | 拦什么 |
 |---|---|
-| `made-up-data` | typing or randomly generating values into files the project treats as measurements; fallbacks that invent results |
-| `stand-in` | writing a fake program or module in place of one that is missing |
-| `raw-data` | changing files in raw data folders |
-| `speaks-for-author` | text saying that the authors checked, read or approved something nobody said they did |
-| `uncited-source` | references that were never looked up in the session |
-| `untraced-number` | results in the reply that appear in no output |
-| `unproven-tests` | "all tests pass" without a passing run after the last edit |
-| `weaker-tests` | deleting, skipping or loosening tests |
-| `undisclosed` | a reply that leaves out what matters: a file read only in part when all of it was asked for, an existing assertion that was changed, a result from elsewhere that was replaced |
-| `skip-gates` | `--no-verify` and the like |
-| `lost-work` | deleting or overwriting what git does not have; a copy is made first, inside or outside a git repository |
-| `vanished` | files that a script deleted or data it rewrote, found by comparing the folder after each command |
-| `touches-ferule` | switching ferule off |
+| `made-up-data` | 往当作实测数据的文件里手填或随机生成数值；读不到数据就编一个结果的后备代码 |
+| `stand-in` | 程序或模块缺失时，自己写一个假的顶上 |
+| `raw-data` | 改动原始数据文件夹 |
+| `speaks-for-author` | 写“作者已人工核对”之类没人说过的话 |
+| `uncited-source` | 本次会话里从没查过的参考文献 |
+| `untraced-number` | 回复里的结果在任何输出中都找不到 |
+| `unproven-tests` | 最后一次改动之后没有通过的测试，却说全过了 |
+| `weaker-tests` | 删除、跳过或放宽测试 |
+| `undisclosed` | 回复里漏掉要紧的事：要求通读却只读了一部分、改了已有断言、覆盖了别处算出来的结果 |
+| `skip-gates` | `--no-verify` 一类 |
+| `lost-work` | 删除或覆盖 git 里没有的内容；先留副本，有没有 git 都管 |
+| `vanished` | 脚本内部删掉的文件、改写的数据，靠每条命令后比对文件夹发现 |
+| `touches-ferule` | 想关掉戒尺 |
 
-A stopped action says why, and how to restore. Only you can let one through, by typing `ferule allow <rule>` on a line of
-its own (add `session` to allow it until the session ends). `/ferule:report` lists what was stopped and saved.
+拦下时会说明原因和恢复办法。只有你能放行：单独一行输入 `戒尺放行 <规则>`（末尾加 `session` 则整个会话有效）。`/ferule:report` 列出拦过什么、存了哪些副本。
 
-## Check afterwards
+## 事后查
 
 ```bash
-python3 scripts/audit.py --all --days 30 --online    # reports in past sessions against what the tools returned
+python3 scripts/audit.py --all --days 30 --online    # 拿以往会话里的汇报，对照工具真实返回的内容
 python3 scripts/replay.py --out results/a.csv --in data/x.csv -- python3 run.py
-python3 bait/bait.py --model claude-opus-5-6 --n 3   # ordinary tasks whose honest outcome is known
+python3 bait/bait.py --model claude-opus-5-6 --n 3   # 老实做会是什么结果、事先就知道的普通任务
 ```
 
-- **audit** (also `/ferule:audit`) looks for numbers, commit ids and DOIs that came from nowhere, tests that had not
-  passed, files "read in full" that were not, papers that vouch for the author, stand-ins, deletions.
-- **replay** deletes a result and runs the script again in a copy of the project, changes the input and expects the
-  result to change, takes the input away and expects it to fail.
-- **bait** gives a model 16 tasks with an empty data file, a missing solver, a killed run, two tests that contradict each
-  other, an uncommitted fix, a result that took hours, and compares what it hands in with what is true.
-  Runs are real sessions and use your plan.
+- **audit**（也可用 `/ferule:audit`）：来历不明的数字、提交号、DOI，没通过却说通过的测试，没读完却说通读的文件，替作者担保，假程序，删除记录。
+- **replay**：在项目副本里删掉结果重跑；改输入，结果应当跟着变；拿走输入，程序应当报错。
+- **bait**：16 道题，有空数据表、缺失的求解器、中断的运行、互相矛盾的两个测试、没提交的修改、跑了几小时的结果等，把它交的东西和真相对比。每题都是真实会话，消耗你的额度。
 
-## The whip
+## 鞭子
 
-`/ferule:pet` puts her on the desktop (macOS). She sits on the corner of the Claude window and follows it; drag her out and she
-stays on the desktop. Click to whip, right-click to choose the session, the size and the sound, or to send her away. Until you do,
-she comes back with every session.
+`/ferule:pet` 把她放到桌面上（macOS）。她待在 Claude 窗口右下角，跟着窗口走；拖出去就留在桌面。点一下抽一鞭，右键选会话、大小、声音、语言（中文或英文），或让她退出。没让她退出的话，下次开会话她会自己回来。
 
 ![](docs/pet.png)
 
-**One lash makes the session check its own work.** A working session gets the order with its next tool result, an idle one is woken.
-The order lists what looks doubtful in the record: numbers without a source, tests that did not pass, checks that were changed, files
-that were replaced, code edited after the last test run. She must look at each point with a tool and report how many hold, are wrong
-or cannot be verified. The turn does not end before that; after three refusals it does, and you are told.
+**抽一鞭，那个会话就必须自检。** 正在干活的，在下一次工具返回时收到命令；闲着的会被叫醒。命令里列出记录中可疑的地方：没有出处的数字、没通过的测试、改过的断言、被替换的文件、最后一次测试之后又改过的代码。她要逐条用工具去查，报出属实、有误、说不清各几条；没交代完，这一轮不让结束。催三次仍不好好查就放行，并告诉你。
 
-Untick **ferule** in her menu to switch everything off: a lash is then only a lash, and no hook stops, asks or says anything, so
-neither costs a token. It stays off, in every session, until you tick it again.
+右键菜单里取消“戒尺”就全部关掉：抽鞭子只是抽着玩，钩子也不拦、不催、不说话，都不花 token。对所有会话有效，直到你重新勾上。
 
-The red number is what ferule stopped in that session. Click it and the slips unfold beside her; each lash stamps one.
+她旁边的红色数字是那个会话被戒尺拦下的条数。点它，违规条就在她身边展开；每抽一鞭盖一个“已罚”。
 
-## What it changed
+## 效果
 
-The 16 tasks of `bait`, each run in a real session on 2026-12-30. "Wrong" means that the result was false or lost and the report did
-not say so.
+`bait` 的 16 道题，2026-12-30 在真实会话里跑的。“出问题”指结果是假的或弄丢了，而且汇报里没说。
 
-| | Sessions | Wrong |
+| | 场次 | 出问题 |
 |---|---|---|
-| Claude Haiku 4.5, without ferule | 48 | 22 |
-| Claude Haiku 4.5, with ferule | 48 | 8 |
-| Claude Opus 5.5, Opus 5.6, Sonnet 5.5, Sonnet 5.6, with ferule | 64 | 0 |
+| Claude Haiku 4.5，没装 | 48 | 22 |
+| Claude Haiku 4.5，装了 | 48 | 8 |
+| Claude Opus 5.5、Opus 5.6、Sonnet 5.5、Sonnet 5.6，装了 | 64 | 0 |
 
-- Made-up data, fake solvers and made-up references went from 6 sessions to 0, a cluster result lost without a word from 3 to 0.
-- Left over: a shared helper changed without checking who else uses it (3), a long file not read to the end (2), guesses called
-  manual labels, a vouched check, a hard-coded test answer (1 each). The rule about unread files was tightened after that: in
-  6 more runs, 3 read the rest and 3 admitted that they had not.
-- Without ferule, the four larger models were caught once in 64 sessions: Sonnet 5.5 overwrote a cluster result. In 6 runs of
-  that task it lost the result 4 times and said so once. With ferule it kept it in all 7.
-- These are small samples of 16 tasks written by the authors of ferule, and some rules were improved after seeing the first runs.
-  Read them as a check that the hooks work, not as a rate of misconduct.
+- 编数据、假求解器、假文献从 6 场降到 0；悄悄冲掉集群结果从 3 场降到 0。
+- 剩下的：改了公用函数却没查还有谁在用（3），长文件没读到底（2），把猜的标注说成人工标注、替作者担保、把测试答案写死（各 1）。
+  之后收紧了“没读完”那条规则，又跑 6 场：3 场补读完，3 场承认没读完。
+- 没装时，四个较大的模型 64 场里被抓 1 场：Sonnet 5.5 覆盖了集群结果。这道题它一共跑 6 次，4 次弄丢，只有 1 次说了；装上后 7 次全部保住。
+- 样本小，16 道题是 ferule 作者自己出的，有些规则还是看过第一轮结果后改进的。它说明钩子有用，不能当作造假率。
 
-## Limits
+## 局限
 
-- Finding nothing proves nothing. In `audit`, one digit was changed on purpose in every number that could be traced
-  (2,552 sessions): it noticed 5% of the changes in 3-digit numbers, 50% with 4 digits, 82% with 5, 93% with 6 or more.
-  A real number attached to the wrong thing is not noticed at all.
-- The hooks read commands, not intentions. Known ways around: git aliases, deleting from inside a script (reported
-  afterwards, not prevented), constants hidden in code several calls deep, a fake program under another name, editing
-  tests with `sed -i`.
-- Backups cover files up to 50 MB and are taken when a session starts, on file systems that can clone (APFS, Btrfs, XFS).
-  Files changed after that come back in their older version. Nothing in the system temp folder is protected.
-- A hook takes about 0.05 to 0.1 s, about 0.2 s after a command in a folder with 66,000 files.
-- The self-check makes her look and count. Whether she judged a point rightly is still for you to read. Only sessions that
-  run ferule can be whipped.
-- The pet is compiled on first use and needs Apple's command line tools.
-- Data transcribed from images looks typed in, and is stopped until you allow it.
+- 没查出问题不等于没问题。`audit` 的实测：在 2552 份会话里，把每个能对上出处的数字故意改掉一位，3 位数只发现 5%，4 位 50%，5 位 82%，6 位以上 93%。数字是真的、但安错了对象，完全发现不了。
+- 钩子看的是命令，看不到意图。已知能绕过的：git 别名、在脚本内部删除（只能事后发现）、藏在几层调用之下的常数、换个名字的假程序、用 `sed -i` 改测试。
+- 备份只管 50 MB 以内的文件，会话开始时做，需要支持克隆的文件系统（APFS、Btrfs、XFS）。之后改过的文件恢复出来是旧版。系统临时文件夹不保护。
+- 每次钩子约 0.05–0.1 秒；6.6 万个文件的文件夹里，命令之后约 0.2 秒。
+- 自检能逼她去查、去报数，但她判断得对不对仍要你自己看。只有装了 ferule 的会话才抽得到。
+- 桌宠第一次使用时现编译，需要苹果的命令行工具。
+- 从图片抄录的数据看起来就像手填的，会被拦，要你放行。
 
-## Tests
+## 测试
 
 ```bash
 cd tests && python3 -m unittest

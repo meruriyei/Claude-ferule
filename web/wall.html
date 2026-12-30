@@ -68,7 +68,7 @@ async function look(first) {
   timer = setTimeout(look, 600);
 }
 window.wall = {
-  open(id) { session = id || null; document.body.classList.remove('shut'); look(true); },
+  open(id) { speak(); session = id || null; document.body.classList.remove('shut'); look(true); },
   shut() { clearTimeout(timer); document.body.classList.add('shut'); }
 };
 tell({ready: true});
