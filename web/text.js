@@ -11,7 +11,7 @@ const TEXT = {zh: {
   order: '我自检！我自检！', check: n => n ? `自检中，${n} 处…` : '自检中…', nobody: '没有开着的会话', clean: '没有违规', dodged: '三次都没好好查！',
   result: ['属实', '有误', '说不清'],
  
-  menu: {ferule: '戒尺', auto: '自动', none: '没有开着的会话', size: '大小', small: '小', medium: '中', large: '大', sound: '声音', lang: '语言', wall: '违规墙', quit: '退出'}
+  menu: {ferule: '戒尺', who: '抽谁', auto: '自动', none: '没有开着的会话', size: '大小', small: '小', medium: '中', large: '大', sound: '声音', lang: '语言', wall: '违规墙', quit: '退出'}
 }, en: {
   title: 'ferule', done: 'PAID',
   rule: {'made-up-data': 'Made-up data', 'raw-data': 'Touched raw data', 'speaks-for-author': 'Spoke for the author', 'uncited-source': 'Unchecked source', 'untraced-number': 'Number from nowhere', 'unproven-tests': 'Tests never ran',
@@ -23,7 +23,7 @@ const TEXT = {zh: {
   order: "I'll check! I'll check!", check: n => n ? `Checking ${n} points…` : 'Checking…', nobody: 'No open session', clean: 'Nothing to punish', dodged: 'Three times, no real check!',
   result: ['Holds', 'Wrong', 'Unclear'],
  
-  menu: {ferule: 'ferule', auto: 'Automatic', none: 'No open session', size: 'Size', small: 'Small', medium: 'Medium', large: 'Large', sound: 'Sound', lang: 'Language', wall: 'The wall', quit: 'Quit'}
+  menu: {ferule: 'ferule', who: 'Whom to whip', auto: 'Automatic', none: 'No open session', size: 'Size', small: 'Small', medium: 'Medium', large: 'Large', sound: 'Sound', lang: 'Language', wall: 'The wall', quit: 'Quit'}
 }};
 let T, tongue;
 function speak(to) {

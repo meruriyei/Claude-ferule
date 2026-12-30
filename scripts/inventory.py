@@ -3,11 +3,16 @@ import os
 import re
 import time
 
+import rules
 import shadow
 
 DATA_DIR = re.compile(r"^(results?|data|datasets?|raw|raw_data|checkpoints?|outputs?|measurements|records|数据|结果|原始数据|实验数据)$", re.I)
 DATA_EXT = {".csv", ".tsv", ".dat", ".npy", ".npz", ".parquet", ".feather", ".xlsx", ".xls", ".h5", ".hdf5", ".mat", ".jsonl", ".ndjson",
             ".pt", ".pth", ".ckpt", ".pkl", ".joblib", ".rds", ".sav", ".dta", ".safetensors"}
+
+
+def is_test(folder, name):
+    return rules.test_parts(folder.split(os.sep) + [name])
 
 
 def _is_data(folder, name):
@@ -37,7 +42,7 @@ def scan(root, old=None, first=(), limit=None):
             if before and before[0] == mtime:
                 files, subs = dict(before[1]), before[2]
                 for name in files:
-                    if _is_data(folder, name):
+                    if _is_data(folder, name) or is_test(folder, name):
                         info = os.lstat(os.path.join(full, name))
                         files[name] = (info.st_size, info.st_mtime_ns)
             else:
@@ -77,5 +82,5 @@ def compare(root, old, new, since):
     gone = {r: m for r, m in before.items() if r not in after and m[0] and m not in moved
             and not os.path.lexists(os.path.join(root, r)) and not shadow.disposable(os.path.join(root, r), root) and recent(r)}
     rewritten = {r: (m, after[r]) for r, m in before.items() if r in after and after[r] != m and m[0]
-                 and _is_data(*os.path.split(r)) and recent(r) and not shadow.disposable(os.path.join(root, r), root)}
+                 and (_is_data(*os.path.split(r)) or is_test(*os.path.split(r))) and recent(r) and not shadow.disposable(os.path.join(root, r), root)}
     return gone, rewritten, {r: m for r, m in added.items() if recent(r)}

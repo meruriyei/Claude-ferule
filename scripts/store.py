@@ -14,7 +14,8 @@ RULES = ("made-up-data", "raw-data", "speaks-for-author", "uncited-source", "unt
 EMPTY = {"turn": 0, "seq": 0, "hits": [], "allow": {}, "tests": [], "last_edit": 0, "tools_this_turn": 0, "created": {},
          "touched": [], "pending": [], "snapshots": [], "self_written": [], "told": [], "visual_turn": -1,
          "raw_told": [], "read": [], "missing": [], "stub_ok": False, "named": {}, "partial": False,
-         "read_all": False, "lines": {}, "replaced": {}, "asserted": {}, "quiet": 0, "transcript": "", "check": None, "checks": []}
+         "read_all": False, "lines": {}, "replaced": {}, "asserted": {}, "quiet": 0, "transcript": "", "check": None, "checks": [],
+         "searched": [], "users_told": [], "born": []}
 
 
 def data_dir():
@@ -119,7 +120,8 @@ ALLOW = re.compile(r"^ {0,3}(?:ferule allow|戒尺放行)[ \t]+([a-z-]+)([ \t]+s
 def typed_text(prompt):
     """The prompt without tagged blocks (pasted text, notifications), code fences and quotes."""
     out, tag, fence = [], None, None
-    for line in prompt.splitlines():
+    lines = prompt.splitlines()
+    for at, line in enumerate(lines):
         if tag:
             if re.search(r"</%s\b" % re.escape(tag), line):
                 tag = None
@@ -133,8 +135,9 @@ def typed_text(prompt):
             fence = m.group(1)
             continue
         opened = [t for t in re.findall(r"<([A-Za-z][\w:-]*)(?:\s[^<>]*)?(?<!/)>", line)]
-        tag = next((t for t in opened if not re.search(r"</%s\b" % re.escape(t), line)), None)
-        if not opened and not line.lstrip().startswith(">"):
+        tag = next((t for t in opened if not re.search(r"</%s\b" % re.escape(t), line)
+                    and (re.search(r"[-_:]", t) or any(re.search(r"</%s\b" % re.escape(t), x) for x in lines[at + 1:]))), None)  # List<int> opens nothing
+        if not (tag or any(re.search(r"</%s\b" % re.escape(t), line) for t in opened)) and not line.lstrip().startswith(">"):
             out.append(line)
     return "\n".join(out)
 

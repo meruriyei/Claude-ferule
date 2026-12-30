@@ -154,7 +154,7 @@ class UnprovenTests(HookCase):
                  ("\x1b[32m3 passed\x1b[0m in 0.1s", 3, 0, True), ("done", None, None, True)]
         for text, passed, failed, ok in cases:
             with self.subTest(text):
-                self.assertEqual(claims.test_result(text, True), {"passed": passed, "failed": failed, "ok": ok})
+                self.assertEqual(claims.test_result(text, True), {"passed": passed, "failed": failed, "skipped": int("skipped=1" in text), "ok": ok})
 
     def test_runner_recognition(self):
         import shell

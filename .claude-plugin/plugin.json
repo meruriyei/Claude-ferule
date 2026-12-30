@@ -1,6 +1,6 @@
 {
   "name": "ferule",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Stops fabricated data, unfounded claims, weakened tests and lost work at the moment they happen. Deterministic rules, no model calls, no network.",
   "keywords": ["hooks", "research-integrity", "testing", "git", "safety"]
 }

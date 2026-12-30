@@ -88,7 +88,7 @@ final class Wall: NSObject, WKScriptMessageHandler {
 final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var panel: NSPanel!, web: WKWebView!, hands: Hands!, item: NSStatusItem!
     lazy var wall = Wall(self)
-    var isDragged = false, isInside = false, tick = 0, state: [String: Any] = [:]
+    var isDragged = false, isInside = false, hasSeenClaude = false, tick = 0, state: [String: Any] = [:]
     /// Distance of her lower right corner from that of the Claude window; nil on the desktop.
     var hold: NSPoint? = saved.object(forKey: "x") == nil ? NSPoint(x: 14, y: 14)
         : saved.bool(forKey: "free") ? nil : NSPoint(x: saved.double(forKey: "x"), y: saved.double(forKey: "y"))
@@ -164,7 +164,12 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func follow() {
         guard let h = hold else { return }
-        guard let (number, frame, isAbove) = claude() else { if panel.isVisible { panel.orderOut(nil) }; return }
+        guard let (number, frame, isAbove) = claude() else {
+            if !NSRunningApplication.runningApplications(withBundleIdentifier: CLAUDE).isEmpty { if panel.isVisible { panel.orderOut(nil) } }
+            else if !hasSeenClaude && !panel.isVisible { panel.level = .floating; panel.orderFrontRegardless() }     // used from a terminal: she stays on the desktop
+            return
+        }
+        hasSeenClaude = true
         let p = NSPoint(x: frame.maxX - h.x - panel.frame.width, y: frame.minY + h.y)
         if panel.frame.origin != p { panel.setFrameOrigin(p) }
         if panel.level != .normal { panel.level = .normal }
@@ -198,8 +203,11 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let sessions = d["sessions"] as? [[String: Any]] ?? [], picked = d["picked"] as? String
         if sessions.isEmpty { add(menu, label("none"), nil) } else {
-            add(menu, label("auto"), #selector(pick(_:)), "", on: picked == nil)
-            for s in sessions { add(menu, (s["title"] as? String ?? "") + ((s["busy"] as? Bool ?? false) ? " ⌨︎" : ""), #selector(pick(_:)), s["id"], on: picked == s["id"] as? String) }
+            let names = NSMenu()
+            add(names, label("auto"), #selector(pick(_:)), "", on: picked == nil)
+            names.addItem(.separator())
+            for s in sessions { add(names, (s["title"] as? String ?? "") + ((s["busy"] as? Bool ?? false) ? " ⌨︎" : ""), #selector(pick(_:)), s["id"], on: picked == s["id"] as? String) }
+            let who = NSMenuItem(title: label("who"), action: nil, keyEquivalent: ""); who.submenu = names; menu.addItem(who)
         }
         menu.addItem(.separator())
         let sizes = NSMenu()

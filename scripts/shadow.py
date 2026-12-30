@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 
-from gitrules import BUILD, JUNK, Finding, flags, rm_targets, split_args
+from gitrules import BUILD, JUNK, Finding, copy_args, flags, rm_targets
 from snapshot import git, out, q, status, zlist
 
 COPY_LIMIT = 200 << 20   # per file, when the file system cannot clone
@@ -42,17 +42,19 @@ def disposable(path, root):
 
 def clone(src, dst):
     """Copy-on-write copy. False if this file system cannot do it."""
+    made = False
     try:
         if sys.platform == "darwin":
             lib = ctypes.CDLL("/usr/lib/libSystem.dylib", use_errno=True)
             return lib.clonefile(os.fsencode(src), os.fsencode(dst), 3) == 0  # NOFOLLOW | NOOWNERCOPY
         import fcntl
         with open(src, "rb") as a, open(dst, "xb") as b:
+            made = True
             fcntl.ioctl(b.fileno(), 0x40049409, a.fileno())
         shutil.copystat(src, dst)
         return True
     except (OSError, AttributeError, ImportError):
-        if sys.platform != "darwin" and os.path.exists(dst):
+        if made:
             os.unlink(dst)
         return False
 
@@ -126,8 +128,7 @@ def _same(a, b):
 def _copy_pairs(cmd):
     """[(source, existing file it would replace)] and [files rsync --delete would remove]."""
     f = flags(cmd.argv[1:], "t")
-    pos, tail = split_args(cmd.argv[1:], ("-e", "--exclude", "--include", "--exclude-from", "-f", "--filter", "-S", "-g", "-m", "-o"))
-    args = pos + (tail or [])
+    args = copy_args(cmd, ("-e", "--exclude", "--include", "--exclude-from", "-f", "--filter") if cmd.prog == "rsync" else ())
     if len(args) < 2 or f & {"-n", "--no-clobber", "--dry-run", "--ignore-existing"} or cmd.prog == "rsync" and ":" in args[-1]:
         return [], []
     dest = (cmd.paths(args[-1:]) or [None])[0]
@@ -252,9 +253,10 @@ def _load(path, default):
 
 
 def _store(path, value):
-    with open(path + ".tmp", "wb") as f:
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    with open(tmp, "wb") as f:
         marshal.dump(value, f)
-    os.replace(path + ".tmp", path)
+    os.replace(tmp, path)
 
 
 def refresh_baseline(data, root, important):
@@ -330,7 +332,7 @@ def prune(shadow):
     names = [os.path.join(shadow, n) for n in (os.listdir(shadow) if os.path.isdir(shadow) else [])]
     old = [os.path.join(n, "old", x) for n in names if os.path.isdir(os.path.join(n, "old")) for x in os.listdir(os.path.join(n, "old"))]
     for path in [n for n in names if not os.path.basename(n).startswith("base-")] + old:
-        if os.path.getmtime(path) < limit:
+        if os.path.exists(path) and os.path.getmtime(path) < limit:
             shutil.rmtree(path, ignore_errors=True)
 
 

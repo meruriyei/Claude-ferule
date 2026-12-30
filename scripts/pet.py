@@ -7,6 +7,7 @@
 import fcntl
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -32,12 +33,13 @@ def built():
     with open(SOURCE, "rb") as f:
         path = os.path.join(home(), "ferule-pet-" + hashlib.sha256(f.read()).hexdigest()[:12])
     if not os.path.exists(path):
-        p = subprocess.run(["xcrun", "swiftc", "-O", "-o", path + ".new", SOURCE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        new = "%s.%d.new" % (path, os.getpid())
+        p = subprocess.run(["xcrun", "swiftc", "-O", "-o", new, SOURCE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if p.returncode:
             sys.exit("ferule: the pet did not compile. It needs Apple's command line tools (xcode-select --install).\n" + p.stdout.decode()[-1500:])
-        os.replace(path + ".new", path)
+        os.replace(new, path)
         for old in os.listdir(home()):
-            if old.startswith("ferule-pet-") and old != os.path.basename(path):
+            if re.fullmatch(r"ferule-pet-[0-9a-f]{12}", old) and old != os.path.basename(path):
                 os.remove(os.path.join(home(), old))
     return path
 

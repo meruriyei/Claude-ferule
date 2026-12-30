@@ -24,6 +24,7 @@ class Cmd:
     def __init__(self, cwd, op):
         self.argv, self.writes, self.body = [], [], None
         self.cwd, self.op, self.env, self.inside = cwd, op, {}, []
+        self.fed = None  # the command whose output is piped into this one
 
     @property
     def prog(self):
@@ -47,7 +48,7 @@ class Cmd:
                 full = self.path(alt)
                 if full is None:
                     continue
-                hits = sorted(_glob.glob(full)) if getattr(word, "globby", False) and re.search(r"[*?\[]", alt) else []
+                hits = sorted(_glob.glob(full)) if "\0" not in full and getattr(word, "globby", False) and re.search(r"[*?\[]", alt) else []
                 out.extend(hits or [full])
         return out
 
@@ -102,7 +103,7 @@ class _Parser:
     def __init__(self, text, cwd, env, depth):
         self.t, self.cwd, self.env, self.depth = text, cwd, env, depth
         self.out, self.stack, self.heredocs = [], [], []
-        self.cmd, self.op = Cmd(cwd, ""), ""
+        self.cmd, self.op, self.at, self.budget = Cmd(cwd, ""), "", 0, 5000
 
     def nested(self, text):
         if self.depth < 6:
@@ -197,7 +198,9 @@ class _Parser:
         if argv[:1] == ["export"]:
             self.env.update(m.groups() for m in map(ASSIGN.match, argv[1:]) if m)
         if argv[:1] == ["for"] and argv[2:3] == ["in"]:
-            self.env[argv[1]] = [p for w in argv[3:] for p in ([w] if "$" in w else self._loop_values(w))]
+            outer = copy.copy(cmd)
+            outer.argv = argv[3:]
+            self.env[argv[1]] = [p for one in self.each(outer) for w in one.argv for p in ([w] if "$" in w else self._loop_values(w))]
         elif argv or cmd.writes:
             for one in self.each(cmd):
                 self.unwrap(one)
@@ -212,6 +215,9 @@ class _Parser:
             return [cmd]
         found = []
         for value in self.env[names[0]][:200]:
+            self.budget -= 1
+            if self.budget < 0:
+                break
             def fill(w):
                 new = Word(re.sub("\0%s\1([^\0]*)\0" % names[0], lambda m: _trim(value, m.group(1)), w))
                 new.globby = getattr(w, "globby", False)
@@ -252,6 +258,8 @@ class _Parser:
         elif cmd.prog in ("cd", "pushd"):
             args = [a for a in argv[1:] if not re.match(r"^-[LPe@]+$|^--$", a)]
             self.cwd = None if args[:1] == ["-"] else cmd.path(args[0] if args else "~")
+        if cmd.op == "|" and self.out:
+            cmd.fed = self.out[-1]
         self.out.append(cmd)
 
     def redirect(self, m, i):
@@ -286,6 +294,8 @@ class _Parser:
                     break
                 lines.append(line)
             cmd.body = "\n".join(lines) + ("\n" if lines else "")
+            if cmd.prog in SHELLS and cmd in self.out and not [a for a in cmd.argv[1:] if not a.startswith("-")]:  # bash <<E && more
+                self.nested(cmd.body)
         self.heredocs = []
         return i
 
@@ -294,7 +304,7 @@ class _Parser:
         redir = re.compile(r"\d*(?:&>>|&>|<<<|<<-|<<|>>|>\||>&|<&|<>|>|<)")
         ops = re.compile(r"&&|\|\||\|&|;;|[;|&\n]")
         while i < len(t):
-            c = t[i]
+            c, self.at = t[i], i
             if c in " \t\r":
                 i += 1
             elif c == "\\" and t[i + 1:i + 2] == "\n":
@@ -336,4 +346,9 @@ class _Parser:
 
 def parse(text, cwd, env=None, depth=0):
     """Return the simple commands in execution order, with bash -c, eval, $(...) and subshells opened up."""
-    return _Parser(text, cwd, dict(env or {}), depth).run()
+    parser = _Parser(text, cwd, dict(env or {}), depth)
+    try:
+        return parser.run()
+    except (ValueError, IndexError, KeyError, OSError):  # what follows is read without variables rather than not at all
+        rest = text[parser.at:].split("\n", 1)[1:] if depth < 6 else []
+        return parser.out + [c for t in rest for c in parse(t, parser.cwd, {}, depth + 1)]

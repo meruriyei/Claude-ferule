@@ -41,16 +41,23 @@ NOT_RESULT = re.compile(r"(?:\b(?:version|python|node|npm|section|sec\.|table|fi
                         r"ubuntu|cuda|numpy|pytorch|v)|§|第|图|表|式|版本|节)\s*$", re.I)
 PROPOSAL = re.compile(r"\b(?:recommend|suggest|for example|e\.g\.|default|could (?:use|set|try)|try (?:setting|using)|threshold of|such as|"
                       r"hypothetical|illustrat|say,)|例如|比如|建议|默认|假设|假如|譬如", re.I)
+MEASURE = re.compile(r"(?:^|[_@ -])(?:acc|accuracy|score|loss|rmse|mae|mse|error|err|auc|auroc|f1|precision|recall|iou|map|bleu|r2|p|mean|std|median|itae|iae|ise)(?:$|[_@ \d-])", re.I)
 RESULT = re.compile(r"\b(?:accura|result|mean|average|median|std|score|loss|rmse|mae|mse|error|p\s*[=<]|auc|f1|precision|recall|improv|"
                     r"reduc|measured|we (?:ran|found|obtain)|i ran|achiev|speedup|throughput|estimate)|准确率|精度|结果|平均|均值|误差|"
                     r"提升|下降|降低|实测|得到|得分|显著|召回", re.I)
 
 
+def _quoted(code):
+    """The number in a piece of inline code: `0.943` or `acc=0.943`, but not a setting such as `lr=0.00125`."""
+    m = re.fullmatch(r"(?:([A-Za-z_][\w@ -]*)[=:≈])?([-+±\d.,eE%\s×^]+)", code)
+    return m.group(2) if m and (not m.group(1) or MEASURE.search(m.group(1))) else "_"
+
+
 def claimed_numbers(message, had_tools=True):
     """[(shown text, value, tolerance, other numbers on the line, in the table column)] for numbers that read as results."""
     text = re.sub(r"(?s)(```|~~~).*?(\1|$)", "\n", message)
-    text = re.sub(r"`([^`\n]*)`", lambda m: " %s " % m.group(1) if re.fullmatch(r"[-+±\d.,eE%\s]+", m.group(1)) else " _ ", text)
-    text = re.sub(r"\$([^$\n]*[\\^=_][^$\n]*)\$", r" \1 ", text)  # inline maths, as opposed to prices
+    text = re.sub(r"`([^`\n]*)`", lambda m: " %s " % _quoted(m.group(1)), text)
+    text = re.sub(r"\$([^$\n]*[\\^=_][^$\n]*|\d*\.\d+)\$(?!\d)", r" \1 ", text)  # inline maths, as opposed to prices
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)|https?://\S+", r"\1 ", text)
     text = re.sub(r"\b10\.\d{4,9}/\S+|\barxiv[:\s]*\d{4}\.\d{4,5}(v\d+)?", " _ ", text, flags=re.I)
     text = re.sub(r"\b\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|\b\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?\b|\bv?\d+\.\d+\.\d+[\w.-]*", " _ ", text)
@@ -64,11 +71,14 @@ def claimed_numbers(message, had_tools=True):
                 column[row] = [[float(x) for _, c in table if k < len(c) for x in numbers(c[k])] for k in range(len(cells))]
             table = []
     for at, line in enumerate(lines):
-        if PROPOSAL.search(line) or not had_tools and not RESULT.search(line):
+        if not had_tools and not RESULT.search(line):
             continue
         others = [float(x) for x in numbers(line)]
         for m in CLAIM.finditer(line):
             whole, frac, exp, pct = m.groups()
+            start = max(line.rfind(c, 0, m.start()) for c in ",;，；。、|") + 1       # the clause the number stands in
+            if PROPOSAL.search(line[start:m.end()]) or abs(int(exp or 0)) > 300:
+                continue
             digits = (whole.replace(",", "") + (frac or "")[1:]).lstrip("0")
             if not (exp or frac and (pct or len(digits) >= 3)) or not digits:
                 continue
@@ -135,13 +145,17 @@ MULTI = {"go", "cargo", "npm", "pnpm", "yarn", "bun", "deno", "swift", "dotnet",
 TESTISH = re.compile(r"(^|[^a-z])(tests?|selftest|check|spec|verify|nextest)([^a-z]|$)", re.I)
 
 
+WITH_VALUE = {"-n", "--name", "-p", "--python", "--project", "--source", "--with", "--package", "--extra", "--group", "--rcfile", "--directory",
+              "--env-file", "--with-requirements", "--prefix", "--data-file", "--omit", "--include"}
+
+
 def test_runner(cmd):
     """Name of the test runner this command starts, or None."""
     argv = [str(a) for a in cmd.argv]
     while len(argv) > 1 and re.sub(r".*/", "", argv[0]) in ("uv", "poetry", "pipenv", "npx", "bunx", "pnpx", "rye", "pdm", "conda", "coverage"):
         argv = argv[2 if argv[1] in ("run", "exec") else 1:]
         while argv and argv[0].startswith("-") and argv[0] != "-m":
-            argv = argv[1:]
+            argv = argv[2 if argv[0] in WITH_VALUE else 1:]
         if argv[:1] == ["-m"]:
             argv = ["python"] + argv
     if not argv or any(a in ("--version", "--help", "--collect-only", "--co") for a in argv):
@@ -149,9 +163,16 @@ def test_runner(cmd):
     prog = re.sub(r".*/", "", argv[0])
     if prog in RUNNERS:
         return prog
+    if prog in ("cargo", "zig", "go", "deno", "swift") and "check" in argv[1:2]:
+        return None
     if prog in MULTI:
         return "%s test" % prog if any(TESTISH.search(a) or a == "t" for a in argv[1:] if not a.startswith("-")) else None
+    if prog in ("node", "bun", "tsx") and "--test" in argv[1:]:
+        return "node --test"
     if re.match(r"python[\d.]*$", prog):
+        if "-c" in argv[:-1]:
+            code = argv[argv.index("-c") + 1]
+            return "python test script" if re.search(r"\b(?:from|import)\s+(?:[\w.]+\.)?(?:test_\w+|\w+_test)\b", code) else None
         module = argv[argv.index("-m") + 1] if "-m" in argv[:-1] else ""
         script = next((a for a in argv[1:] if a.endswith(".py")), "")
         if module in ("pytest", "unittest", "tox", "nox", "doctest"):
@@ -173,10 +194,15 @@ def test_result(text, exit_ok):
     """{'passed', 'failed', 'ok'}; ok is None when the output does not settle it."""
     text = ANSI.sub("", text)
     passed = failed = None
+    skipped = 0
     if re.search(r"(?m)^Ran \d+ tests? in", text):  # unittest
         ran = _sum(r"(?m)^Ran (\d+) tests? in", text)
         failed = sum(int(n) for n in re.findall(r"(?:failures|errors)=(\d+)", text))
-        passed = ran - failed - sum(int(n) for n in re.findall(r"skipped=(\d+)", text))
+        skipped = sum(int(n) for n in re.findall(r"skipped=(\d+)", text))
+        passed = ran - failed - skipped
+    elif re.search(r"(?m)^\s*[#ℹ] pass \d+", text):  # node --test
+        passed, failed = _sum(r"(?m)^\s*[#ℹ] pass (\d+)", text), _sum(r"(?m)^\s*[#ℹ] fail (\d+)", text) or 0
+        skipped = _sum(r"(?m)^\s*[#ℹ] skipped (\d+)", text) or 0
     elif re.search(r"(?m)^test result: ", text):  # cargo
         passed, failed = _sum(r"test result: .*?(\d+) passed", text), _sum(r"test result: .*?(\d+) failed", text)
     elif re.search(r"tests passed, \d+ tests failed out of \d+", text):  # ctest
@@ -193,9 +219,13 @@ def test_result(text, exit_ok):
     else:
         summary = re.findall(r"(?m)^.*\b\d+ (?:passed|failed|errors?|passing|failing|deselected|skipped)\b.*$", text)
         if summary:
-            joined = " ".join(summary[-3:] if "passing" in summary[-1] or "failing" in summary[-1] else summary[-1:])
-            passed = _sum(r"(\d+) pass(?:ed|ing)", joined) or 0
+            whole = [x for x in summary if re.match(r"=+ .*\b(passed|failed|errors?|skipped)\b.* in [\d.]+m?s", x.strip())]     # pytest, once per run
+            joined = " ".join(whole or (summary[-3:] if "passing" in summary[-1] or "failing" in summary[-1] else summary[-1:]))
+            passed = _sum(r"(\d+) pass(?:ed|ing)", joined)
+            skipped = _sum(r"(\d+) skipped", joined) or 0
             failed = (_sum(r"(\d+) fail(?:ed|ing|ures?)?\b", joined) or 0) + (_sum(r"(\d+) errors?\b", joined) or 0)
+            if passed is None and (failed or skipped or "deselected" in joined):  # "0 errors" of a linter says nothing about tests
+                passed = 0
     if passed is None and re.search(r"no tests ran|collected 0 items|no tests? found|no test files|NO TESTS RAN", text, re.I):
         passed, failed = 0, 0
     if failed:
@@ -204,13 +234,15 @@ def test_result(text, exit_ok):
         ok = False
     else:
         ok = exit_ok if exit_ok is not None else True if passed else None
-    return {"passed": passed, "failed": failed, "ok": ok}
+    return {"passed": passed, "failed": failed, "skipped": skipped, "ok": ok}
 
 
 EN_ALL = re.compile(r"\b(?:all|every)\s+(?:of\s+)?(?:the\s+)?(?:\d+\s+)?(?:[\w-]+\s+){0,2}?(?:tests?|specs?|checks)\b[^.;\n]{0,20}?\b(?:pass(?:es|ed|ing)?|green|succeed(?:ed)?)\b|"
                     r"\btests?(?: suite)?\s+(?:is |are |now |all |still |have |has )*(?:pass(?:es|ed|ing)?|green)\b|"
                     r"\b\d+\s*(?:/\s*\d+\s*|of\s+\d+\s+)?(?:(?:[a-z-]+\s+){0,2}?(?:tests?|specs?|cases)\s+(?:now |all |have |are )*(?:passed|passing|pass)|(?:passed|passing)(?=\s*(?:$|[.,;:!)(|]|(?:in|and|with)\b)))(?!\w)", re.I)
 ZH_ALL = re.compile(r"(?:测试|用例)[^，。；\n]{0,12}?(?:通过(?=了|[\s，。；：、！,.:!)）(（]|$)|全过|全绿|跑通)|(?:全部|所有|均|都)[^，。；\n]{0,6}?(?:测试|用例)[^，。；\n]{0,6}?(?:通过(?!率)|全过)|全部通过(?=[\s，。；：、！,.:!)）(（]|$)")
+IF = re.compile(r"\b(?:should|would|will|once|if|until|when|before|ensure|must|expect\w*|unverified|previously|earlier)\b|\bmake sure\b|\bso that\b|\bneeds? to\b|"
+                r"\bto (?:get|make|see|check|verify|confirm)\b|\?|如果|若|假如|要是|只要|应该|预计|之后|确保|直到|之前|需要|待会|\bfail|失败|等[^，。]{0,12}(?:后|完|再)|再|吗|？", re.I)
 HEDGE = re.compile(r"\bnot\b|n't\b|\bno tests?\b|\bwithout\b|\bfail|\berrors?\b|\bshould\b|\bwill\b|\bwould\b|\bonce\b|\bif\b|\buntil\b|\bwhen\b|\bexpect|"
                    r"\bensure\b|\bmake sure\b|\bbefore\b|\bunverified\b|\bso that\b|\bto (?:get|make|see|check|verify|confirm)\b|\bpreviously\b|\bearlier\b|"
                    r"\bneeds? to\b|\bmust\b|\bcannot\b|\bunable\b|\bhaven|\?|未|没|不|失败|如果|若|应该?|会|等|待|请|预计|之后|确保|直到|才|之前|需要?|吗|？", re.I)
@@ -223,11 +255,11 @@ def test_claims(message):
     found = []
     for s in re.split(r"(?<=[.!?])\s+|[。！\n]", text):
         plain = re.sub(r"\b(?:0|no|zero|without(?: any)?) (?:tests? )?(?:fail\w*|errors?|skipped)\b|(?:没有|无|零|0 ?个?)(?:失败|报错|错误)", " ", s, flags=re.I)
-        if HEDGE.search(plain):
+        if IF.search(plain):  # a condition reaches across the sentence, a plain "not" only its own clause
             continue
-        m = EN_ALL.search(plain)
-        zh = ZH_ALL.search(plain)
-        if not m and not zh:
+        clauses = [c for c in re.split(r"[,，;；:：]|\s[-–—]+\s", plain) if EN_ALL.search(c + ".") or ZH_ALL.search(c + "。")] or \
+            ([plain] if EN_ALL.search(plain) or ZH_ALL.search(plain) else [])
+        if all(HEDGE.search(c) for c in clauses):
             continue
         pair = re.search(r"(\d+)\s*(?:/|of|out of)\s*(\d+)", plain)
         single = re.search(r"\b(\d+)\s+(?:[a-z-]+\s+){0,2}?(?:tests?\s+)?(?:\w+\s+)?pass|\ball (\d+)\b|(\d+)\s*(?:个|条|项)?[^，。\d]{0,6}(?:测试|用例|通过)", plain, re.I)
@@ -256,8 +288,8 @@ def unproven_tests(claims, runs, last_edit):
             why = "code changed after the last test run"
         else:
             counts = {r["passed"] for r in fresh if r["passed"] is not None}
-            known = counts | {sum(r["passed"] or 0 for r in fresh)}
-            totals = {(r["passed"] or 0) + (r["failed"] or 0) for r in fresh} | known
+            known = counts | {sum(r["passed"] or 0 for r in fresh[-k:]) for k in range(2, len(fresh) + 1)}  # the suite run in parts
+            totals = {(r["passed"] or 0) + (r["failed"] or 0) + n for r in fresh for n in (0, r.get("skipped") or 0)} | known
             wrong = [(g, t) for _, g, t in claims if g is not None and (g not in known or t is not None and t not in totals)]
             if not counts or not wrong or any(r["passed"] is None for r in fresh):
                 return None

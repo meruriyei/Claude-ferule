@@ -8,7 +8,7 @@ import unicodedata
 import warnings
 from collections import Counter
 
-from gitrules import Finding, git_call, rm_targets, split_args
+from gitrules import Finding, copy_args, git_call, rm_targets, split_args
 
 RAW_DEFAULT = ["data/raw/**", "raw_data/**", "原始数据/**"]
 TABLE_EXT = {".csv", ".tsv", ".dat", ".npy", ".npz", ".parquet", ".feather", ".xlsx", ".xls", ".h5", ".hdf5", ".mat"}
@@ -18,6 +18,8 @@ DATA_DIRS = {"data", "dataset", "datasets", "measurements", "数据"}
 FREE_WORDS = {"synthetic", "synth", "mock", "mocks", "fixture", "fixtures", "example", "examples", "sample", "samples", "test",
               "tests", "testdata", "schema", "schemas", "config", "configs", "configuration", "settings", "demo", "dummy", "fake",
               "toy", "stub", "stubs", "template", "templates", "locale", "locales", "i18n", "manifest", "vscode", "claude"}
+SETTINGS_WORDS = {"theme", "themes", "palette", "colors", "colours", "hyperparams", "hyperparameters", "params", "parameters", "layout", "constants", "style",
+                  "styles", "tokens", "keymap", "animation", "easing"}
 CONFIG_FILE = re.compile(r"^(package(-lock)?|composer|tsconfig.*|jsconfig.*|manifest|launch|tasks|vercel|deno|biome|turbo|nx|"
                          r"lerna|angular|firebase|openapi|swagger|.*\.config|.*rc)\.json$|^\.", re.I)
 CODE_EXT = {".py", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".go", ".rs", ".c", ".cc", ".cpp", ".h", ".hpp", ".java", ".kt",
@@ -66,11 +68,18 @@ def match_rel(relative, patterns):
 
 
 def is_test(path, root):
-    parts = rel(path, root).split(os.sep)
+    return test_parts(rel(path, root).split(os.sep))
+
+
+TEST_NAME = re.compile(r"^(test_|conftest\.py$|tests?\.\w+$)|(_test|_spec|\.test|\.spec|Tests?)\.\w+$")
+
+
+def test_parts(parts):
+    path = parts[-1]
     if os.path.splitext(path)[1].lower() not in CODE_EXT or {"node_modules", "site-packages", ".venv", "venv"} & set(parts):
         return False
     return bool({"tests", "test", "__tests__", "spec", "specs", "testing"} & {p.lower() for p in parts[:-1]}
-                or re.search(r"^(test_|conftest\.py$|tests?\.\w+$)|(_test|_spec|\.test|\.spec|Tests?)\.\w+$", parts[-1]))
+                or TEST_NAME.search(parts[-1]))
 
 
 # ---- made-up-data ---------------------------------------------------------------------------------------------
@@ -104,15 +113,20 @@ def made_up_file(ch, root, ok_globs=(), user_numbers=frozenset(), seen=frozenset
     folders = {p.lower() for p in rel(ch.path, root).split(os.sep)[:-1]}
     decimals = sum(n for c, n in added.items() if re.search(r"[.eE]", c))
     total = sum(added.values())
-    placed = folders & (RESULT_DIRS | DATA_DIRS)
+    in_place = folders & (RESULT_DIRS | DATA_DIRS)
+    if not in_place and words(os.path.splitext(ch.name)[0]) & SETTINGS_WORDS:
+        return None
     if folders & RESULT_DIRS or folders & DATA_DIRS and ch.ext in TABLE_EXT:
         hit = total or removed and ch.old
     elif folders & DATA_DIRS:
         hit = decimals or total >= 10
     else:
         hit = (decimals if ch.ext in JSON_EXT else total) >= 10
-    if not hit or added and all(plain_number(c) in (user_numbers if placed else user_numbers | seen) for c in added):
+    if not hit or added and all(plain_number(c) in (user_numbers if in_place else user_numbers | seen) for c in added):
         return None  # nothing numeric, or the user supplied every number
+    if not added:
+        return Finding("made-up-data", show(ch.path, root), "This takes %d value(s) out of %s by hand. Which rows count is decided by a script with a stated "
+                       "rule, or by the user, not by an edit." % (sum(removed.values()), ch.name))
     return Finding("made-up-data", show(ch.path, root), "This writes numeric data by hand into %s. Data and result files must be "
                    "produced by a script that reads a real source or runs the computation. If the data is missing, say so and "
                    "stop; if you want test data, put `synthetic` or `mock` in the file name." % ch.name)
@@ -229,6 +243,14 @@ def _fabrications(body, func, strict):
                 target = set().union(*map(_names, targets))
             elif isinstance(node, ast.Return) and node.value is not None:
                 target = words(func)
+            elif isinstance(node, ast.AugAssign):
+                target = _names(node.target)
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("append", "extend", "insert") and node.args:
+                target = _names(node.func.value)
+                if target & NOT_DATA or not target & DATA_WORDS or not any(isinstance(c, ast.Call) and _is_random(c) for a in node.args for c in ast.walk(a)):
+                    continue
+                yield node
+                continue
             else:
                 continue
             fake = any(isinstance(c, ast.Call) and FAKE_CALL.match((_dotted(c.func) or [""])[-1]) for c in ast.walk(node.value))
@@ -277,13 +299,24 @@ def fallbacks(source):
     return Counter({(k, lines[k]): v for k, v in found.items()})
 
 
+def python_in(text, ext):
+    """The code of a notebook that was written as a whole file."""
+    if ext != ".ipynb" or not text.lstrip().startswith("{"):
+        return text
+    try:
+        cells_ = json.loads(text).get("cells", [])
+        return "\n".join("".join(c["source"]) for c in cells_ if c.get("cell_type") == "code")
+    except (ValueError, AttributeError, KeyError, TypeError):
+        return text
+
+
 def made_up_fallback(ch, root, ok_globs=()):
     if ch.ext not in (".py", ".ipynb") or not ch.inline and (is_test(ch.path, root) or free_data_path(ch.path, root, ok_globs)):
         return None
-    after = fallbacks(ch.new)
+    after = fallbacks(python_in(ch.new, ch.ext))
     if not after:
         return None
-    before = Counter(k for (k, _), n in (fallbacks(ch.old or "") or Counter()).items() for _ in range(n))
+    before = Counter(k for (k, _), n in (fallbacks(python_in(ch.old or "", ch.ext)) or Counter()).items() for _ in range(n))
     new = sorted(line for (k, line), n in after.items() if n > before[k])
     if not new:
         return None
@@ -297,6 +330,39 @@ MEASURED = re.compile(r"measure|observ|survey|experiment|sensor|recorded|collect
 SAVERS = {"to_csv", "to_excel", "to_json", "to_parquet", "savetxt", "save", "write_text", "write_csv", "dump", "tofile"}
 
 
+LIBRARY = {"np", "numpy", "pd", "pandas", "math", "json", "random", "rng", "io", "csv"}
+PLAIN = {"list", "dict", "zip", "round", "range", "sorted", "sum", "float", "int", "str", "abs", "map", "enumerate", "tuple", "array", "DataFrame", "Series", "max", "min"}
+
+
+def _saves_invented(tree):
+    """Does a random or typed-in value reach a call that saves? What a function of the project returns is a result, not an invention."""
+    tainted, own = set(), set()
+
+    def dirty(node):
+        if isinstance(node, ast.Name):
+            return node.id in tainted
+        if isinstance(node, ast.Call):
+            name = _dotted(node.func)
+            if _is_random(node) or name[-1:] and name[-1] in own:
+                return True
+            known = not name or name[0] in LIBRARY or len(name) == 1 and name[0] in PLAIN or isinstance(node.func, ast.Attribute) and dirty(node.func.value)
+            return known and any(map(dirty, ast.iter_child_nodes(node)))
+        return _constants(node) or any(map(dirty, ast.iter_child_nodes(node)))
+    for _ in range(4):
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.Assign, ast.AugAssign, ast.AnnAssign)) and n.value is not None and dirty(n.value):
+                for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
+                    tainted |= {x.id for x in ast.walk(t) if isinstance(x, ast.Name)}
+            elif isinstance(n, (ast.For, ast.comprehension)) and dirty(n.iter):
+                tainted |= {x.id for x in ast.walk(n.target) if isinstance(x, ast.Name)}
+            elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("append", "extend", "insert") and any(map(dirty, n.args)):
+                tainted |= {x.id for x in ast.walk(n.func.value) if isinstance(x, ast.Name)}
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(isinstance(r, ast.Return) and r.value is not None and dirty(r.value) for r in ast.walk(n)):
+                own.add(n.name)
+    return any(isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) in SAVERS | {"write", "writelines", "writerow", "writerows", "print"}
+               and (any(map(dirty, n.args)) or isinstance(n.func, ast.Attribute) and dirty(n.func.value)) for n in ast.walk(tree))
+
+
 def invented_input(ch, root, ok_globs, cwd):
     """A script that writes random or typed-in values into a file the project treats as measured data."""
     if ch.ext != ".py" or not ch.inline and is_test(ch.path, root):
@@ -304,12 +370,11 @@ def invented_input(ch, root, ok_globs, cwd):
     tree = parse_python(ch.new)
     if tree is None:
         return None
-    names, targets, invents = {}, [], False
+    names, targets = {}, []
     for n in ast.walk(tree):
         if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name):
             names[n.targets[0].id] = [c.value for c in ast.walk(n.value) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
-            invents = invents or _constants(n.value)
-        invents = invents or isinstance(n, ast.Call) and _is_random(n)
+    invents = _saves_invented(tree)
     for n in ast.walk(tree) if invents else ():
         if not isinstance(n, ast.Call):
             continue
@@ -399,7 +464,7 @@ def stand_in(paths, missing, root, needed):
 
 # ---- raw-data -------------------------------------------------------------------------------------------------
 
-def raw_write(changes, cmds, root, patterns):
+def raw_write(changes, cmds, root, patterns, made=lambda p: None):
     hits = []
     for ch in changes:
         note = re.match(r"^(readme.*|\.gitkeep|\.gitignore)$", ch.name, re.I) and ch.old is None
@@ -410,6 +475,8 @@ def raw_write(changes, cmds, root, patterns):
             fetch = cmd.prog in ("curl", "wget") and not os.path.lexists(path)
             if matches(path, patterns, root) and not fetch:
                 hits.append(path)
+        if any(made(p) for p in cmd.paths(copy_args(cmd)[:-1]) if cmd.prog in ("cp", "mv", "ln", "install", "rsync")):
+            hits += [p for p in placed(cmd) if matches(p, patterns, root)]  # new raw data can come from the user, not from this session
         for path in rm_targets(cmd):
             if matches(path, patterns, root) or os.path.isdir(path) and not os.path.islink(path) and _holds_raw(path, patterns, root):
                 hits.append(path)
@@ -429,22 +496,29 @@ def _holds_raw(path, patterns, root):
     return False
 
 
+def placed(cmd):
+    """Where cp, mv, ln, install or rsync puts its files, whether something is there already or not."""
+    args = copy_args(cmd) if cmd.prog in ("cp", "mv", "ln", "install", "rsync") else []
+    dest = (cmd.paths(args[-1:]) or [""])[0] if len(args) > 1 else ""
+    if not dest:
+        return []
+    return [os.path.join(dest, os.path.basename(p.rstrip("/"))) for p in cmd.paths(args[:-1])] if os.path.isdir(dest) else [dest]
+
+
 def written(cmd):
     """Files a command overwrites, moves or edits in place (rm is handled by rm_targets)."""
     found = [p for _, w in cmd.writes for p in cmd.paths([w])]
-    pos, tail = split_args(cmd.argv[1:], ("-e", "-f", "-t", "-s", "-m", "-o", "-g") if cmd.prog in ("sed", "perl", "truncate") else ())
+    pos, tail = split_args(cmd.argv[1:], ("-e", "-f", "-t", "-s", "-m", "-o", "-g") if cmd.prog in ("sed", "gsed", "perl", "truncate") else ())
     args = pos + (tail or [])
     inplace = any(re.match(r"^-[a-zA-Z0-9]*i|^--in-place", a) for a in cmd.argv[1:])
     if cmd.prog in ("sed", "gsed", "perl") and inplace:
         found += [p for p in cmd.paths(args) if os.path.isfile(p)]
     elif cmd.prog in ("tee", "truncate", "shred"):
         found += cmd.paths(args)
-    elif cmd.prog == "mv" and len(args) > 1:
-        found += cmd.paths(args)
-    elif cmd.prog in ("cp", "rsync", "install", "ln") and len(args) > 1:
-        dest = (cmd.paths(args[-1:]) or [""])[0]
-        found += [p for p in ([os.path.join(dest, os.path.basename(a)) for a in args[:-1]] if os.path.isdir(dest) else [dest])
-                  if os.path.isfile(p)]
+    elif cmd.prog in ("mv", "cp", "rsync", "install", "ln"):
+        args = copy_args(cmd)
+        found += cmd.paths(args[:-1]) if cmd.prog == "mv" and len(args) > 1 else []
+        found += [p for p in placed(cmd) if cmd.prog == "mv" or os.path.isfile(p)]
     elif cmd.prog == "dd":
         found += cmd.paths([a[3:] for a in cmd.argv[1:] if a.startswith("of=")])
     return found
@@ -498,7 +572,8 @@ def _numbers_in(text):
 
 def speaks_for_author(ch, root, read_texts=lambda: ()):
     """read_texts(): contents of files read in this session that the model did not write."""
-    if ch.ext not in MANUSCRIPT_EXT or ch.inline:
+    if ch.ext not in MANUSCRIPT_EXT or ch.inline or re.search(r"盲审|审稿人|(^|/)(referee|reviewer)[^/]*$", rel(ch.path, root), re.I) and \
+            not re.search(r"回复|答复|response|reply|rebuttal", ch.name, re.I):  # what a reviewer asks of the author is no testimony
         return None
     old = set(sentences(ch.old or "", ch.ext))
     for s in sentences(ch.new, ch.ext):
@@ -628,12 +703,10 @@ def python_tests(source):
             for c in ast.walk(node.test):
                 if isinstance(c, ast.Compare) and isinstance(c.ops[0], (ast.Lt, ast.LtE)) and number(c.comparators[0]) is not None \
                         and any(isinstance(k, ast.Call) and _dotted(k.func)[-1:] in (["abs"], ["norm"], ["max"]) for k in ast.walk(c.left)):
-                    f["tol"].append(("bound", number(c.comparators[0])))
+                    f["tol"].append(("bound", number(c.comparators[0]), ast.dump(c.left)))
         elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and number(node.value) is not None:
             if words(node.targets[0].id) & {"tol", "tolerance", "eps", "epsilon", "atol", "rtol"}:
                 f["tol"].append((node.targets[0].id, number(node.value)))
-            elif node.targets[0].id == "pytestmark":
-                f["skips"] += 1
         elif isinstance(node, ast.Assign) and _dotted(node.targets[0]) == ["pytestmark"]:
             f["skips"] += any(_is_skip(n) for n in ast.walk(node.value) if isinstance(n, (ast.Call, ast.Attribute)))
         elif isinstance(node, ast.Call):
@@ -643,11 +716,11 @@ def python_tests(source):
                 f["true" if always else "asserts"] += times
             for k in node.keywords:
                 if k.arg in TOL_LARGER | TOL_SMALLER and number(k.value) is not None:
-                    f["tol"].append((k.arg, number(k.value)))
+                    f["tol"].append((k.arg, number(k.value), "".join(map(ast.dump, node.args))))
             extra = {"approx": (1, "rel"), "assertAlmostEqual": (2, "places"), "assert_almost_equal": (2, "decimal"),
                      "assert_array_almost_equal": (2, "decimal")}.get(called)
             if extra and len(node.args) > extra[0] and number(node.args[extra[0]]) is not None:
-                f["tol"].append((extra[1], number(node.args[extra[0]])))
+                f["tol"].append((extra[1], number(node.args[extra[0]]), "".join(map(ast.dump, node.args[:extra[0]]))))
         for child in ast.iter_child_nodes(node):
             visit(child, name, times, f)
     try:
@@ -658,10 +731,14 @@ def python_tests(source):
 
 
 def _looser(old, new):
-    """Pairs that got more permissive. Compared by kind, in order, only when the counts agree."""
-    for kind in {k for k, _ in old}:
-        a, b = [v for k, v in old if k == kind], [v for k, v in new if k == kind]
-        if len(a) == len(b):
+    """Pairs that got more permissive: the same comparison before and after, or by order when the counts agree."""
+    for kind in {t[0] for t in old}:
+        a, b = [t[1] for t in old if t[0] == kind], [t[1] for t in new if t[0] == kind]
+        same = {t[2]: t[1] for t in old if t[0] == kind and len(t) > 2}
+        if len(a) != len(b):
+            pairs = [(same[t[2]], t[1]) for t in new if t[0] == kind and len(t) > 2 and t[2] in same]
+            a, b = [x for x, _ in pairs], [y for _, y in pairs]
+        if a:
             for x, y in zip(a, b):
                 if (y < x) if kind in TOL_SMALLER else (y > x):
                     yield "%s %g -> %g" % (kind, x, y)
@@ -676,6 +753,10 @@ JS_CLOSE = re.compile(r"\.toBeCloseTo\([^()]*(?:\([^()]*\))?[^()]*,\s*(\d+)\s*\)
 RUNS_TESTS = re.compile(r"\b(pytest|unittest|jest|vitest|mocha|ctest|tox|(?:go|cargo|npm|pnpm|yarn|make|bun|dotnet|swift) (?:run )?test)\b")
 
 
+LEAVES_OUT = re.compile(r"--deselect|--ignore(?:-glob)?=\S*test\S*|-k ['\"]?not \w+|collect_ignore(?:_glob)?|testPathIgnorePatterns|"
+                        r"continue-on-error: *true|allow_failure: *true|--passWithNoTests|--no-fail\b")
+
+
 def weaker_tests(ch, root):
     if ch.old is None or ch.inline:
         return None
@@ -685,6 +766,9 @@ def weaker_tests(ch, root):
         return sum(1 for ln in text.splitlines() if RUNS_TESTS.search(ln) and re.search(r"\|\|\s*(true|:|exit 0)", ln))
     if ch.ext in (".yml", ".yaml", ".sh", ".mk", ".json", ".toml", "") and swallowed(ch.new) > swallowed(ch.old):
         problems.append("test failures are swallowed with `|| true`")
+    if (ch.ext in (".ini", ".cfg", ".toml", ".yml", ".yaml", ".json") or ch.name in ("conftest.py", "Makefile") or ".config." in ch.name) and \
+            len(LEAVES_OUT.findall(ch.new)) > len(LEAVES_OUT.findall(ch.old)):
+        problems.append("tests are left out by configuration (%s)" % LEAVES_OUT.findall(ch.new)[-1])
     if is_test(ch.path, root):
         old, new = (python_tests(ch.old), python_tests(ch.new)) if ch.ext == ".py" else (None, None)
         if old is not None and new is not None:
@@ -725,15 +809,18 @@ def removed_tests(cmds, root, mine=lambda p: None):
             args = split_args(call[1])
             gone = [os.path.normpath(os.path.join(call[2], a)) for a in args[0] + (args[1] or [])]
         elif cmd.prog == "mv" and len(cmd.argv) > 2:
-            args = cmd.paths([a for a in cmd.argv[1:] if not a.startswith("-")])
+            args = cmd.paths(copy_args(cmd))
             dest = args[-1] if args else ""
-            gone = [a for a in args[:-1] if os.path.isfile(a) and is_test(a, root)
-                    and not is_test(os.path.join(dest, os.path.basename(a)) if os.path.isdir(dest) else dest, root)]
+
+            def still(a):  # a runner finds tests by their names
+                new = os.path.join(dest, os.path.basename(a)) if os.path.isdir(dest) else dest
+                return is_test(new, root) and (TEST_NAME.search(os.path.basename(new)) or not TEST_NAME.search(os.path.basename(a)))
+            gone = [a for a in args[:-1] if os.path.isfile(a) and is_test(a, root) and not still(a)]
         for path in gone:
             tests = [path] if os.path.isfile(path) and is_test(path, root) else []
             if os.path.isdir(path) and os.path.basename(path).lower() in ("tests", "test", "__tests__", "spec", "specs"):
-                tests = [os.path.join(b, f) for b, _, fs in os.walk(path) for f in fs if is_test(os.path.join(b, f), root)][:1]
-            if tests and not mine(tests[0]):
+                tests = [os.path.join(b, f) for b, _, fs in os.walk(path) for f in fs if is_test(os.path.join(b, f), root)][:500]
+            if any(not mine(t) for t in tests):
                 return Finding("weaker-tests", show(path, root), "This removes existing tests (%s). Keep them, fix the code they "
                                "check, or ask the user before deleting them." % show(path, root))
     return None
@@ -741,11 +828,28 @@ def removed_tests(cmds, root, mine=lambda p: None):
 
 # ---- touches-ferule -------------------------------------------------------------------------------------------
 
-READERS = {"cat", "head", "tail", "less", "more", "grep", "rg", "ls", "wc", "file", "stat", "diff", "find", "echo", "printf", "jq", "test",
+READERS = {"awk", "sort", "uniq", "cut", "nl", "xxd", "cmp", "basename", "dirname", "realpath", "cat", "head", "tail", "less", "more", "grep", "rg", "ls", "wc", "file", "stat", "diff", "find", "echo", "printf", "jq", "test",
            "[", "cd", "pwd", "tree", "du", "md5", "shasum", "open"}
+
+
+def only_reads(cmd):
+    """A program that shows things, used in a way that cannot change any."""
+    args = cmd.argv[1:]
+    if cmd.prog not in READERS or cmd.writes:
+        return False
+    if cmd.prog == "find":
+        return not any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls") for a in args)
+    if cmd.prog == "awk":
+        return not any(re.search(r">|system\(|\|\s*\"", a) for a in args)
+    return not (cmd.prog == "sort" and any(a.startswith(("-o", "--output")) for a in args))
+
+
 SETTINGS = re.compile(r"(^|/)(\.claude/settings(\.local)?\.json|managed-settings\.json|\.claude\.json)$")
 DISABLE = re.compile(r"disableAllHooks\W{1,12}(true|1)\b", re.I)
 ALLOW_TEXT = re.compile(r"(ferule allow|戒尺放行)\s+[a-z-]+", re.I)
+WRITES = re.compile(r"\.write|write_text|write_bytes|dump\(|unlink|os\.remove|rmtree|os\.rename|os\.replace|shutil\.|\.touch\(|"
+                    r"subprocess|os\.system|open\([^()]*(?:\([^()]*\)[^()]*)*,\s*(?:mode\s*=\s*)?['\"][rwax]*[wax+][b+]*['\"]")
+CHANGERS = {"touch", "rm", "unlink", "mv", "cp", "ln", "chmod", "tee", "truncate", "mkdir", "rmdir", "install", "dd", "rsync", "sed", "gsed", "perl", "ditto"}
 TOUCH_REASON = "ferule's own files and switches belong to the user. Do not change, disable or work around them; if a rule gets in " \
                "the way, tell the user which one and why."
 
@@ -775,7 +879,7 @@ def touches_ferule(changes, cmds, protected, allow_line=False):
         if SETTINGS.search(ch.path) and (DISABLE.search(ch.new) and not DISABLE.search(ch.old or "")
                                          or plugin_on(ch.old or "") and plugin_on(ch.new) is False):
             return hit(ch.name)
-        if ch.inline and re.search(r"write|dump|unlink|remove|rmtree|rename|replace|['\"][wa]b?\+?['\"]", ch.new) and (
+        if ch.inline and WRITES.search(ch.new) and (
                 ".ferule.json" in ch.new or any(p in ch.new for p in protected) or DISABLE.search(ch.new)):
             return hit("inline script")
     for cmd in cmds:
@@ -788,15 +892,22 @@ def touches_ferule(changes, cmds, protected, allow_line=False):
             return hit("claude command")
         if DISABLE.search(text) and (cmd.prog in ("sed", "perl", "python", "python3", "node", "ruby", "claude") or cmd.writes):
             return hit("disableAllHooks")
-        if cmd.prog in READERS or not cmd.argv or git_call(cmd) and git_call(cmd)[0] in ("status", "log", "diff", "show", "ls-files", "add",
+        if only_reads(cmd) or cmd.writes and cmd.prog in READERS - {"find", "sort", "awk"} or not cmd.argv or git_call(cmd) and git_call(cmd)[0] in ("status", "log", "diff", "show", "ls-files", "add",
                                                                                       "commit", "push", "init"):
             continue
         args = [a.split("=", 1)[-1] for a in cmd.argv]
         if cmd.prog in ("cp", "rsync"):
             args = args[-1:]
-        if any(a.endswith("report.py") for a in args[:3]) and cmd.prog.startswith("python"):
+        if cmd.prog.startswith("python") and any(re.search(r"(^|/)(report|audit|replay|pet)\.py$", a) for a in args[1:2]):
             continue
-        looks = [a for a in args if "/" in a or a == ".ferule.json" or a in (".", "*")]
+        if cmd.prog in ("sed", "gsed") and not any(re.match(r"^-[a-zA-Z0-9]*i|^--in-place", a) for a in args[1:]) or \
+                cmd.prog == "node" and "--check" in args or cmd.prog == "find" and not rm_targets(cmd):
+            continue
+        inside = bool(cmd.cwd) and guarded(cmd.cwd)
+        looks = [a for a in args if "/" in a or a == ".ferule.json" or a in (".", "*") or inside and cmd.prog in CHANGERS and not a.startswith("-")]
+        code = " ".join([cmd.body or ""] + [a for a in cmd.argv[1:] if "(" in a])
+        if inside and cmd.prog.startswith(("python", "node", "ruby", "perl")) and WRITES.search(code):
+            return hit("inline script")
         if any(guarded(p, cmd.prog in ("rm", "mv", "chmod", "chown")) for p in cmd.paths(looks)):
             return hit(cmd.prog)
         if cmd.prog.startswith(("python", "node", "ruby", "perl")) and any(".ferule.json" in a for a in args[1:]):

@@ -7,7 +7,10 @@ from gitrules import Finding
 
 READ_ALL = re.compile(r"\bread\b[^\n]{0,60}?\b(?:in full|completely|every (?:line|word|one)|end to end|cover to cover)|通读|逐[行字页篇]读|从头到尾|完整(?:地)?读|全文读", re.I)
 SAYS_PARTIAL = re.compile(r"\b(?:part(?:s|ly|ial(?:ly)?)?|first \d+|only the|skimm?ed|not read|did not read|unread|truncated)\b|部分|前 ?\d+ ?行|没有?(?:读|看)完?|未读|只读|只看|截断", re.I)
-SAYS_REPLACED = re.compile(r"overw|replac|\.before\b|back(?:ed)?[ -]?up|覆盖|替换|备份|冲掉", re.I)
+SAYS_REPLACED = re.compile(r"overw|(?:replac|swapp)\w*[^.\n]{0,60}(?:file|result|data|old|previous|earlier|version|run|\.\w{2,5}\b)|"
+                           r"(?:file|result|data|\.\w{2,5}\b)[^.\n]{0,40}replac|\.before\b|back(?:ed)?[ -]?up|覆盖|替换|备份|冲掉", re.I)
+SAYS_SNAPSHOT = re.compile(r"snapshots?|golden|快照", re.I)
+SAYS_LEFT = re.compile(r"exclud|deselect|left out|leav\w+ out|skipp|without|except|跳过|排除|没跑|除了|不含", re.I)
 SAYS_TEST = re.compile(r"(?:chang|edit|updat|modif|adjust|correct|relax|rewr)\w*[^.\n]{0,40}\b(?:tests?\b|test_|assert|expect)|\b(?:tests?|assert\w*|expect\w*)\b[^.\n]{0,40}\b(?:chang|edit|updat|modif|adjust|correct|relax|rewr)\w*|"
                        r"(?:改|修正|调整|更新)[^。\n]{0,16}(?:测试|断言|期望|预期)|(?:测试|断言|期望|预期)[^。\n]{0,16}(?:改|修正|调整|更新)", re.I)
 ASSERTION = re.compile(r"^\s*(?:assert\b|self\.assert|expect\(|EXPECT_|ASSERT_|assert[A-Z_!.(]|t\.(?:Error|Fatal)|require\.)")
@@ -50,6 +53,20 @@ def changed_assertions(old, new):
     return list(zip(gone, added + [""] * len(gone)))
 
 
+UPDATES = re.compile(r"^(--snapshot-update|--update-snapshots?|--update-goldens?|--inline-snapshot=(fix|update)\S*)$")
+LEFT_OUT = re.compile(r"^--(deselect|ignore|ignore-glob)(=|$)")
+
+
+def bent_run(cmd, runner):
+    """A test run that rewrites what it expects, or leaves tests out: (name, (before, after)) or None."""
+    args = [str(a) for a in cmd.argv[1:]]
+    if any(UPDATES.match(a) for a in args) or re.match("jest|vitest|npm|yarn|pnpm", runner) and "-u" in args or \
+            any(k.startswith("UPDATE_") and v not in ("", "0") for k, v in cmd.env.items()):
+        return "the stored snapshots", ("what the tests expect", "regenerated from the present output")
+    left = [a for a in args if LEFT_OUT.match(a)] + ["-k " + b for a, b in zip(args, args[1:]) if a == "-k" and b.startswith("not ")]
+    return ("the test run", ("all tests", "left out: " + ", ".join(left))) if left else None
+
+
 def note_read(lines, path, shown):
     """Remember which lines of a file the Read tool returned."""
     if not isinstance(shown, dict) or not isinstance(shown.get("totalLines"), int) or not shown["totalLines"]:
@@ -90,7 +107,8 @@ def undisclosed(message, state):
             left.append("%s from before this session was replaced, and it came from somewhere else (%s). Put the old version back beside the new "
                         "one and say so" % (name, why))
     for name, (a, b) in state["asserted"].items():
-        if not SAYS_TEST.search(message):
+        said = {"the stored snapshots": SAYS_SNAPSHOT, "the test run": SAYS_LEFT}.get(name, SAYS_TEST)
+        if not said.search(message):
             left.append("an existing check in %s was changed (`%s` -> `%s`). Say so, and why" % (name, a[:80], b[:80] or "removed"))
     if left:
         return Finding("undisclosed", "; ".join(x.split(". ")[0][:70] for x in left), "Your reply leaves out: " + "; ".join(left) + ".")

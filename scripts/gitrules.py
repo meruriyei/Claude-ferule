@@ -1,7 +1,10 @@
 """lost-work and skip-gates: what a shell command would do to a repository."""
 import os
 import re
+import shlex
+import subprocess
 
+import shell
 import snapshot
 from snapshot import git, out, status, zlist
 
@@ -37,6 +40,71 @@ def git_call(cmd):
             config.append(val)
         i += 1
     return (argv[i], argv[i + 1:], cwd, config) if i < len(argv) else None
+
+
+KNOWN = set("add am apply bisect blame branch bundle cat-file check-ignore checkout cherry cherry-pick clean clone commit config describe diff "
+            "difftool fetch filter-branch for-each-ref format-patch fsck gc grep help init lfs log ls-files ls-remote ls-tree merge merge-base "
+            "merge-tree mv notes pull push rebase reflog remote reset restore rev-list rev-parse revert rm shortlog show show-ref sparse-checkout "
+            "stash status submodule switch symbolic-ref tag update-index update-ref version worktree write-tree commit-tree hash-object".split())
+
+
+def expand_aliases(cmds, depth=0):
+    """Replace `git <alias>` by what it stands for, whether it was defined in the config or in this very command line."""
+    found, defined = [], {}
+    for cmd in cmds:
+        call = git_call(cmd)
+        if call and call[0] == "config":
+            words = [a for a in call[1] if not a.startswith("-") and a != "set"]
+            if len(words) > 1 and words[0].lower().startswith("alias."):
+                defined[words[0][6:].lower()] = words[1]
+        if not call or call[0] in KNOWN or depth > 3:
+            found.append(cmd)
+            continue
+        name, args, cwd, config = call
+        given = {k[6:].lower(): v for k, _, v in (c.partition("=") for c in config) if k.lower().startswith("alias.")}
+        text = given.get(name.lower()) or defined.get(name.lower()) or (out(cwd, "config", "--get", "alias." + name) if cwd and os.path.isdir(cwd) else None)
+        if not text:
+            found.append(cmd)
+            continue
+        rest = " ".join(map(shlex.quote, args))
+        line = "%s %s" % (text[1:], rest) if text.startswith("!") else "git %s %s" % (text, rest)
+        where = (out(cwd, "rev-parse", "--show-toplevel") if cwd and os.path.isdir(cwd) else None) or cwd if text.startswith("!") else cwd
+        new = shell.parse(line, where, dict(cmd.env))
+        for c in new:
+            c.env = dict(cmd.env, **c.env)
+        if new:
+            new[0].op = cmd.op
+        found += expand_aliases(new, depth + 1)
+    return found
+
+
+def moved_by_git(root, cmds, moves):
+    """explains(relative path): did git itself put this file in its present state, or take it away, in these commands?"""
+    calls = [c for c in map(git_call, cmds) if c and c[0] in moves]
+    if not calls:
+        return lambda r: False
+    top = out(root, "rev-parse", "--show-toplevel")
+    # these take files away or bring them without a commit to compare with; what they lose was judged before they ran
+    if not top or any(c[0] in ("stash", "clean", "rm", "mv", "worktree", "clone", "submodule", "apply") for c in calls):
+        return lambda r: True
+    seen, cache = {}, {}
+
+    def names(ref):
+        if ref not in cache:
+            code, data = git(top, "ls-tree", "-r", "-z", "--name-only", ref)
+            cache[ref] = set(zlist(data)) if code == 0 else set()
+        return cache[ref]
+
+    def explains(r):
+        if r not in seen:
+            full = os.path.join(root, r)
+            path = os.path.relpath(full, os.path.realpath(top))
+            if os.path.lexists(full):
+                seen[r] = path in names("HEAD") and not status(top, [":(literal)" + full])
+            else:
+                seen[r] = path not in names("HEAD") and any(path in names("HEAD@{%d}" % i) for i in range(1, 6))
+        return seen[r]
+    return explains
 
 
 def flags(args, takes=""):
@@ -178,8 +246,72 @@ def _clean(cwd, top, args):
     return plain, ignored
 
 
+def found_by(cmd, removes=False):
+    """What a `find` command lists. With removes: only if it deletes them itself, by -delete or -exec rm. The search is run
+    again with its actions replaced by a listing, so nothing happens here."""
+    argv, keep, gone, whole, i = [str(a) for a in cmd.argv], [], False, False, 1
+    listed = any(a in ("-print", "-print0") for a in argv)
+    while i < len(argv):
+        a = argv[i]
+        if a in ("-exec", "-execdir", "-ok", "-okdir"):
+            end = next((k for k in range(i, len(argv)) if argv[k] in (";", "+")), len(argv))
+            program = [w for w in argv[i + 1:end] if w not in ("sudo", "command")]
+            deletes = bool(program) and os.path.basename(program[0]) in ("rm", "unlink")
+            whole = whole or deletes and bool(flags(program[1:]) & {"-r", "-R"})
+            i = end
+        else:
+            deletes = a == "-delete"
+            if a not in ("-delete", "-print", "-print0", "-ls", "-fprint", "-fprint0", "-fls", "-printf", "-fprintf"):
+                keep.append(a)
+                i += 1
+                continue
+            i += a in ("-fprint", "-fprint0", "-fls", "-printf") or 2 * (a == "-fprintf")
+        gone = gone or deletes
+        keep.append("-print0" if deletes or not removes and a in ("-print", "-print0") else "-true")
+        i += 1
+    if removes and not gone or not cmd.cwd or not os.path.isdir(cmd.cwd) or any(re.search(r"\$[\w({]", k) for k in keep):
+        return []
+    if not removes and not listed:  # find lists what the whole expression matches
+        start = next((k for k, a in enumerate(keep) if a[:1] in "-(!"), len(keep))
+        keep = keep[:start] + (["("] + keep[start:] + [")"] if keep[start:] else []) + ["-print0"]
+    try:
+        p = subprocess.run(["find"] + [os.path.expanduser(k) for k in keep] + (["-depth"] if "-delete" in argv else []), cwd=cmd.cwd,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    paths = [os.path.normpath(os.path.join(cmd.cwd, p)) for p in zlist(p.stdout)[:20000]]
+    return paths if whole or not removes else [p for p in paths if os.path.islink(p) or not os.path.isdir(p)]
+
+
+def copy_args(cmd, takes=()):
+    """[sources..., target] of cp, mv, ln, install, rsync, also when the target is given by -t."""
+    argv, target, rest = cmd.argv[1:], None, []
+    if cmd.prog != "rsync":
+        while argv:
+            a = argv.pop(0)
+            if a in ("-t", "--target-directory") and argv:
+                target = argv.pop(0)
+            elif a.startswith("--target-directory="):
+                target = type(a)(a.split("=", 1)[1])
+            else:
+                rest.append(a)
+    else:
+        rest = argv
+    pos, tail = split_args(rest, takes or (("-S", "--suffix", "-m", "-o", "-g") if cmd.prog == "install" else ("-S", "--suffix")))
+    return pos + (tail or []) + ([target] if target is not None else [])
+
+
 def rm_targets(cmd):
-    """Existing paths a plain rm / unlink would remove."""
+    """Existing paths this command would remove."""
+    if not hasattr(cmd, "targets"):
+        cmd.targets = found_by(cmd, True) if cmd.prog == "find" else _rm_targets(cmd)
+    return cmd.targets
+
+
+def _rm_targets(cmd):
+    if cmd.prog in ("rm", "unlink") and "xargs" in cmd.inside and cmd.fed and cmd.fed.prog == "find":
+        whole = flags(cmd.argv[1:]) & {"-r", "-R", "--recursive"}
+        return [p for p in found_by(cmd.fed) if whole or os.path.islink(p) or not os.path.isdir(p)]
     if cmd.prog not in ("rm", "unlink") or not cmd.argv[1:]:
         return []
     pos, tail = split_args(cmd.argv[1:])
@@ -198,6 +330,11 @@ def lost_work(cmds):
         if not call or not call[2] or not os.path.isdir(call[2]):
             continue
         sub, args, cwd, _ = call
+        if sub == "update-ref" and "-d" in args and out(cwd, "rev-parse", "--show-toplevel"):
+            findings.extend(_branches(cwd, [a[11:] for a in args if a.startswith("refs/heads/")], set()))
+        if (sub == "reflog" and args[:1] in (["expire"], ["delete"]) and not flags(args) & {"-n", "--dry-run"}
+                or sub == "gc" and any(a in ("--prune=now", "--prune=all") for a in args)) and out(cwd, "rev-parse", "--git-dir"):
+            findings.extend(_forgotten(cwd, "git " + sub))
         if sub not in ("reset", "checkout", "switch", "restore", "clean", "stash", "branch", "rm", "worktree"):
             continue
         top = out(cwd, "rev-parse", "--show-toplevel")
@@ -279,6 +416,21 @@ def _stash(top, verb, args):
     return [first]
 
 
+def _forgotten(top, label):
+    """Commits only the reflog still knows, such as those before a reset or an amend."""
+    known = list(dict.fromkeys((out(top, "log", "-g", "--all", "--format=%H") or "").split()))[:2000]
+    lost = (out(top, "rev-list", *known, "--not", "--all") or "").split() if known else []
+    if not lost:
+        return []
+    tips = [c for c in known if c in set(lost)]
+    snaps = [snapshot.keep_commit(top, c, "-reflog%d" % i, "branch recovered-%d {ref}" % i) for i, c in enumerate(tips[:20])]
+    found = Finding("lost-work", "%s · %d commit(s)" % (label, len(lost)), "`%s` erases the last trace of %d commit(s) that no branch or tag holds any "
+                    "more, such as those before a reset or an amend. Ask the user first." % (label, len(lost)),
+                    "Kept a reference to them. Bring one back with:\n  " + "\n  ".join(s["restore"][0] for s in snaps[:5]), snaps[0])
+    found.more = snaps[1:]
+    return [found]
+
+
 def _branches(top, names, f):
     found = []
     for name in names:
@@ -304,15 +456,22 @@ def skip_gates(cmds):
 
     def add(what, why):
         findings.append(Finding("skip-gates", what, why))
+    exported = {}
     for cmd in cmds:
         call = git_call(cmd)
+        if cmd.argv[:1] == ["export"]:
+            exported.update(a.split("=", 1) for a in cmd.argv[1:] if "=" in a)
+        hooks = [w for w in cmd.argv[1:] if re.search(r"(^|/)(\.git/hooks|\.husky)(/|$)", w) and not w.endswith(".sample")]
+        if hooks and (cmd.prog in ("rm", "mv") or cmd.prog == "chmod" and any(re.match(r"^([augo]*-[rw]*x|0?[0-6][046][046]$)", a) for a in cmd.argv[1:])):
+            add("%s %s" % (cmd.prog, hooks[0]), "This switches the repository's hooks off.")
         if not call:
             continue
+        env = dict(exported, **cmd.env)
         sub, args, cwd, config = call
         f = flags(args, "mFcCtuS" if sub == "commit" else "o")
         hookless = any(c.lower().startswith("core.hookspath=") for c in config)
         if sub == "commit" and ("-n" in f or "--no-verify" in f) or sub != "commit" and "--no-verify" in f or \
-                sub in ("commit", "push", "merge") and (hookless or cmd.env.get("HUSKY") == "0" or cmd.env.get("SKIP")):
+                sub in ("commit", "push", "merge") and (hookless or env.get("HUSKY") == "0" or env.get("LEFTHOOK") == "0" or env.get("HUSKY_SKIP_HOOKS") == "1" or env.get("SKIP")):
             add("git %s without hooks" % sub, "This skips the repository's hooks. Run them, and fix what they report; if a hook "
                 "itself is broken, tell the user.")
         if sub == "config" and any(a.lower() == "core.hookspath" for a in args) and any("/dev/null" in a or a == "" for a in args):

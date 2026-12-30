@@ -239,7 +239,7 @@ function over(x, y) {       // is there anything of her under this point of the 
 }
 let mask;
 function solid(p) {
-  if (!mask) { const i = img.type_a, c = new OffscreenCanvas(192, 128).getContext('2d', {willReadFrequently: true}); c.drawImage(i, 0, 0, 192, 128); mask = c.getImageData(0, 0, 192, 128).data; }
+  if (!mask) { const i = img.type_a, c = Object.assign(document.createElement('canvas'), {width: 192, height: 128}).getContext('2d', {willReadFrequently: true}); c.drawImage(i, 0, 0, 192, 128); mask = c.getImageData(0, 0, 192, 128).data; }
   const x = (p.x - GIRL.x) / GIRL.w * 192 | 0, y = (p.y - GIRL.y) / GIRL.w * 192 | 0;
   return x >= 0 && x < 192 && y >= 0 && y < 128 && mask[(y * 192 + x) * 4 + 3] > 40;
 }

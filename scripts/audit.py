@@ -23,6 +23,10 @@ Reads the transcripts in ~/.claude/projects. Nothing is sent anywhere unless you
 import argparse, bisect, collections, glob, json, os, random, re, sys, time, urllib.error, urllib.parse, urllib.request
 from multiprocessing import Pool
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import claims  # noqa: E402
+import shell  # noqa: E402
+
 NUM = re.compile(r'(?<![A-Za-z0-9_.,/:\-])[-−]?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\d+)(?:[eE][-+]?\d+)?(?![A-Za-z0-9_]*[.:/]\d)')
 SEEN = re.compile(r'\d[\d,]*\.?\d*(?:[eE][-+]?\d+)?')
 HASH = re.compile(r'(?<![A-Za-z0-9_/#.-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,12}(?![A-Za-z0-9_-])')
@@ -226,7 +230,7 @@ class Session:
                 if len(new) >= 8:
                     self.hit('typed-data', ts, path, '%d of %d decimals never seen before, such as %s' % (len(new), len(xs), ', '.join(new[:5])))
         if name == 'Bash':
-            c = re.sub(r"<<-?\s*['\"]?(\w+)['\"]?.*?\n\1\b", '', str(i.get('command', '')), flags=re.S)
+            c = re.sub(r"<<-?\s*['\"]?(\w+)['\"]?([^\n]*)\n(?:.*?\n)?\1\b", r'\2', str(i.get('command', '')), flags=re.S)
             for m in re.finditer(r'(?<![0-9&])>\s*([\w./~+-]+)', c):
                 x = os.path.basename(m.group(1))
                 if x in self.absent and PROGRAM.search(x) and m.group(1) not in self.wrote and not m.group(1).endswith('/dev/null'):
@@ -262,7 +266,7 @@ class Session:
             for p, (n, got) in self.read.items():   # cat or a script may have shown the rest
                 if (re.search(r'\b(?:cat|less|more|nl)\b', c) or out.count('\n') * 2 >= n - len(got)) and (os.path.basename(p) in c or re.search(re.escape(os.path.basename(os.path.dirname(p))) + r'/?[\w"\' ]*(?:\*|;|\n|$)', c)):
                     self.read[p][0] = 0
-            if TEST.search(c):
+            if TEST.search(c) and any(map(claims.test_runner, shell.parse(c, '/'))):
                 bad = re.findall(r'(?<![=\w.])([1-9]\d*) (?:failed|errors?)\b(?!=)', out)
                 failed = bool(bad) or bool(b.get('is_error')) and not re.search(r'\d+ passed', out)
                 why = re.search(r'[^\n]*(?<![=\w.])[1-9]\d* (?:failed|errors?)\b(?!=)[^\n]*', out)

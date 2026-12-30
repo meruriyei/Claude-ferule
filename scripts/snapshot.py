@@ -169,7 +169,7 @@ def _commands(top, ref, files, blobs, staged, has_head):
         cmds = [base + " restore --source=%s --worktree -- ." % ref]
     if staged:
         cmds.append(base + " restore --source=%s^%d --staged -- ." % (ref, 2 if has_head else 1))
-    for path in altered_on_checkout(top, ref, blobs):
+    for path in altered_on_checkout(top, ref, {p: b for p, b in blobs.items() if not 0 < len(files) <= 5 or p in files}):
         cmds.append(base + " cat-file blob %s > %s" % (q(ref + ":" + path), q(os.path.join(top, path))))
     return cmds
 

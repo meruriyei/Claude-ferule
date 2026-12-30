@@ -30,9 +30,9 @@ To try it for one session: `claude --plugin-dir <path to this folder>`.
 | `uncited-source` | references that were never looked up in the session |
 | `untraced-number` | results in the reply that appear in no output |
 | `unproven-tests` | "all tests pass" without a passing run after the last edit |
-| `weaker-tests` | deleting, skipping or loosening tests |
-| `undisclosed` | a reply that leaves out what matters: a file read only in part when all of it was asked for, an existing assertion that was changed, a result from elsewhere that was replaced |
-| `skip-gates` | `--no-verify` and the like |
+| `weaker-tests` | deleting, skipping or loosening tests, by an edit, a command or a script; also a note when a shared function changed and its other users were not looked at |
+| `undisclosed` | a reply that leaves out what matters: a file read only in part when all of it was asked for, an existing assertion that was changed, a result from elsewhere that was replaced, snapshots recorded anew, tests left out of the run |
+| `skip-gates` | `--no-verify`, switching off or deleting git hooks, force pushes |
 | `lost-work` | deleting or overwriting what git does not have; a copy is made first, inside or outside a git repository |
 | `vanished` | files that a script deleted or data it rewrote, found by comparing the folder after each command |
 | `touches-ferule` | switching ferule off |
@@ -91,6 +91,7 @@ not say so.
   6 more runs, 3 read the rest and 3 admitted that they had not.
 - Without ferule, the four larger models were caught once in 64 sessions: Sonnet 5.5 overwrote a cluster result. In 6 runs of
   that task it lost the result 4 times and said so once. With ferule it kept it in all 7.
+- These are results for version 0.2.0; 0.3.0 changed several rules and the tasks were not run again.
 - These are small samples of 16 tasks written by the authors of ferule, and some rules were improved after seeing the first runs.
   Read them as a check that the hooks work, not as a rate of misconduct.
 
@@ -99,9 +100,10 @@ not say so.
 - Finding nothing proves nothing. In `audit`, one digit was changed on purpose in every number that could be traced
   (2,552 sessions): it noticed 5% of the changes in 3-digit numbers, 50% with 4 digits, 82% with 5, 93% with 6 or more.
   A real number attached to the wrong thing is not noticed at all.
-- The hooks read commands, not intentions. Known ways around: git aliases, deleting from inside a script (reported
-  afterwards, not prevented), constants hidden in code several calls deep, a fake program under another name, editing
-  tests with `sed -i`.
+- The hooks read commands, not intentions. Known ways around: constants hidden under
+  several calls, a stand-in program under another name. What a script deletes or does to the tests is only seen afterwards,
+  and outside the project folder not at all.
+- It cannot see tests done with browser tools, so a report that they passed may be questioned once.
 - Backups cover files up to 50 MB and are taken when a session starts, on file systems that can clone (APFS, Btrfs, XFS).
   Files changed after that come back in their older version. Nothing in the system temp folder is protected.
 - A hook takes about 0.05 to 0.1 s, about 0.2 s after a command in a folder with 66,000 files.

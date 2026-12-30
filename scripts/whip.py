@@ -47,7 +47,7 @@ def title(path):
     try:
         with open(path, 'rb') as f:
             f.seek(max(0, os.path.getsize(path) - (1 << 20)))
-            found = re.findall(r'"(?:customTitle|aiTitle)":("(?:[^"\\\\]|\\\\.)*")', f.read().decode('utf-8', 'replace'))
+            found = re.findall(r'"(?:customTitle|aiTitle)":("(?:[^"\\]|\\.)*")', f.read().decode('utf-8', 'replace'))
         return json.loads(found[-1])[:40] if found else ''
     except (OSError, TypeError, ValueError):
         return ''
@@ -123,7 +123,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(403)
         try:
             size = int(self.headers.get('Content-Length') or 0)
-            given = json.loads(self.rfile.read(min(size, 4096)) or b'{}')
+            given = json.loads(self.rfile.read(max(0, min(size, 4096))) or b'{}')
             return self.answer(lash(given.get('session')))
         except (ValueError, AttributeError):
             return self.send_error(400)

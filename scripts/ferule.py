@@ -18,6 +18,7 @@ import shadow  # noqa: E402
 import shell  # noqa: E402
 import selfcheck  # noqa: E402
 import store  # noqa: E402
+import watch  # noqa: E402
 
 CODE_OF_CONDUCT = (
     "ferule is active in this session. It checks work as it happens; please work so that it has nothing to say. "
@@ -39,7 +40,7 @@ EXEMPT_DIRS = {"node_modules", ".git", ".venv", "venv", "__pycache__", "site-pac
 
 class Context:
     def __init__(self, event):
-        self.event, self.errors, self.notes = event, [], []
+        self.event, self.errors, self.notes, self.changed_tests = event, [], [], []
         self.cwd = event.get("cwd") or os.getcwd()
         self.root = os.environ.get("CLAUDE_PROJECT_DIR") or self.cwd
         self.store = store.Store(event.get("session_id"))
@@ -59,7 +60,7 @@ class Context:
 
     def run(self, rule, func, *args):
         """One broken rule must neither block the user nor silence the others."""
-        if rule in self.config["off"]:
+        if rule in self.config["off"] and rule != "touches-ferule":
             return None
         try:
             return func(*args)
@@ -239,7 +240,7 @@ def finish(ctx, findings):
             state["snapshots"].append(f.snapshot)
         earlier = list(state["hits"])
         stopped, released = store.settle(state, findings)
-    user = ["ferule · saved a copy before %s\n%s" % (f.what, f.note) for f in quiet]
+    user = ["ferule · saved a copy before %s\n%s" % (f.what, f.note) for f in quiet if not getattr(f, "silent", False)]
     user += ["ferule · let through once by your allowance · %s · %s%s" % (f.rule, f.what, "\n" + f.note if f.note else "") for f in released]
     user += ["ferule ✋%d · %s · %s%s" % (f.count, f.rule, f.what, "\n" + f.note if f.note else "") for f in stopped]
     model = []
@@ -278,8 +279,9 @@ def pre_tool(ctx):
     state = ctx.store.load()
     cmds, changes, found = [], [], []
     if name in SHELL_TOOLS:
-        cmds = shell.parse(given.get("command") or "", ctx.cwd)
+        cmds = gitrules.expand_aliases(shell.parse(given.get("command") or "", ctx.cwd))
         changes = shell_changes(cmds)
+        ctx.run("weaker-tests", watch.keep, ctx.store, watch.mentioned(cmds, ctx.root))
         named = [shadow._real(p) for c in cmds for p in rules.rm_targets(c) + rules.written(c)]
         with ctx.store as state:
             state["pending"] = (state["pending"] + [p for p in named if not os.path.lexists(p)])[-200:]
@@ -287,13 +289,16 @@ def pre_tool(ctx):
             state["named"] = dict(list(state["named"].items())[-30:])
     else:
         changes = file_changes(name, given, ctx.cwd)
+        fresh = [shadow._real(c.path) for c in changes if not os.path.lexists(c.path)]
+        if fresh:
+            with ctx.store as state:
+                state["pending"] = (state["pending"] + fresh)[-200:]
     allow_line = not changes and not cmds and name not in TALK_TOOLS and any(store.allowances(t) for t in strings(given, ()))
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    made = made_here(ctx, state)
     found.append(ctx.run("touches-ferule", rules.touches_ferule, changes, cmds,
                          [os.environ.get("CLAUDE_PLUGIN_ROOT") or here, store.data_dir()], allow_line))
-    found.append(ctx.run("raw-data", rules.raw_write, changes, cmds, ctx.root, ctx.config["raw"]))
-
-    made = made_here(ctx, state)
+    found.append(ctx.run("raw-data", rules.raw_write, changes, cmds, ctx.root, ctx.config["raw"], made))
 
     def read_texts():
         return [read_text(p, 2 << 20) or "" for p in state["read"] if p not in state["touched"]]
@@ -310,17 +315,21 @@ def pre_tool(ctx):
         found.append(ctx.run("weaker-tests", rules.weaker_tests, ch, ctx.root))
     overwrites = []
     if cmds:
-        found.append(ctx.run("weaker-tests", rules.removed_tests, cmds, ctx.root, made))
+        born = set(state["born"])
+        found.append(ctx.run("weaker-tests", rules.removed_tests, cmds, ctx.root,
+                             lambda p: made(p) and (shadow._real(p) in born or shadow._real(p) not in state["created"])))
         found += ctx.run("skip-gates", gitrules.skip_gates, cmds) or []
         found += ctx.run("lost-work", gitrules.lost_work, cmds) or []
     elif name == "Write" and changes and changes[0].old:
         path = shadow._real(changes[0].path)
-        if path not in state["touched"] and path not in state["read"]:
+        if path not in state["touched"]:
             overwrites = [("overwriting", path, [path], [], False)]
     if cmds or overwrites:
         items = ctx.run("lost-work", shadow.losses, cmds, rules.written, ctx.root, made, overwrites)
         found += ctx.run("lost-work", shadow.protect, items or [], os.path.join(store.data_dir(), "shadow", os.path.basename(ctx.store.dir)),
                          lambda p: rules.show(p, ctx.root)) or []
+        for f in found:
+            f and overwrites and f.quiet and setattr(f, "silent", overwrites[0][1] in state["read"])
     if state["missing"]:
         paths = [c.path for c in changes if c.old is None and not c.inline]
         for c in cmds:
@@ -343,21 +352,79 @@ def pre_tool(ctx):
         result["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "additionalContext":
                                         "ferule: " + text + " Make sure each was looked up; add an identifier if one exists."}
     for ch in changes:
-        if rules.is_test(ch.path, ctx.root) and shadow._real(ch.path) not in state["created"]:
+        if rules.is_test(ch.path, ctx.root) and shadow._real(ch.path) not in state["born"]:
             pairs = disclose.changed_assertions(ch.old, ch.new)
             if pairs:
                 with ctx.store as s:
                     s["asserted"].setdefault(ch.name, pairs[0])
     if user:
         ctx.notes.append(user)
+    told = "" if stopped or cmds else "\n".join(filter(None, [ctx.run("weaker-tests", others_use, ctx, c.path, c.old, c.new) for c in changes]))
+    if told:
+        out = result.setdefault("hookSpecificOutput", {"hookEventName": "PreToolUse"})
+        out["additionalContext"] = "\n".join(x for x in (out.get("additionalContext"), told) if x)
     return result
+
+
+def others_use(ctx, path, old, new):
+    """Said once per function: it changed, and other files that call it were not looked at."""
+    state = ctx.store.load()
+    if not old or shadow._real(path) in state["born"]:
+        return ""
+    asked = "\n".join(state["searched"])
+    left = watch.unchecked(path, old, new, ctx.root, set(state["read"]) | set(state["touched"]),
+                           lambda n: "%s:%s" % (path, n) in state["users_told"] or re.search(r"(?<!\w)%s(?!\w)" % re.escape(n), asked))
+    if not left:
+        return ""
+    with ctx.store as s:
+        s["users_told"] = (s["users_told"] + ["%s:%s" % (path, n) for n, _ in left])[-500:]
+    return "ferule: " + "; ".join("%s() in %s is also used at %s" % (n, os.path.basename(path), short(
+        ["%s:%d" % (rules.show(f, ctx.root), line) for f, line in places])) for n, places in left[:5]) + \
+        ". You have not looked at those places. Check that they still get what they expect, and tell the user if their results change."
+
+
+def rewrote(ctx, cmds, others=()):
+    """Code that a command or a script changed: the same questions as for an edit, asked afterwards. others: test files it
+    changed without naming them, [(path, old size and time)]."""
+    state, context, weaker, end = ctx.store.load(), [], [], time.time() + 3
+    root = os.path.realpath(ctx.root)
+    git_moved = gitrules.moved_by_git(root, cmds, GIT_MOVES)  # another version is not an edit
+    paths = {shadow._real(p): None for p in watch.mentioned(cmds, ctx.root)}
+    paths.update((shadow._real(p), meta) for p, meta in others if shadow._real(p) not in paths)
+    for path, meta in paths.items():
+        old, copy = watch.before(ctx.store, path, meta)
+        if old is None and meta:
+            for c, _ in shadow.find_copies(store.data_dir(), ctx.root, [os.path.relpath(path, os.path.realpath(ctx.root))]).values():
+                if (os.stat(c).st_size, os.stat(c).st_mtime_ns) == tuple(meta):
+                    old, copy = read_text(c), c
+        new = read_text(path)
+        if old is None or new is None or old == new or path in state["born"] or git_moved(os.path.relpath(path, root)):
+            continue
+        change = rules.Change(path, old, new)
+        if rules.is_test(path, ctx.root):
+            f = ctx.run("weaker-tests", rules.weaker_tests, change, ctx.root)
+            if f:
+                f.reason = f.reason.replace("This edit makes", "This command has made", 1)
+                f.note = "Put the old version back with:\n  cp -p %s %s" % (shadow.q(copy), shadow.q(path))
+                weaker.append(f)
+            pairs = disclose.changed_assertions(old, new)
+            if pairs:
+                with ctx.store as s:
+                    s["asserted"].setdefault(change.name, pairs[0])
+        elif time.time() < end:
+            context.append(ctx.run("weaker-tests", others_use, ctx, path, old, new))
+    ctx.run("weaker-tests", watch.keep, ctx.store, paths)
+    reason, user, _ = finish(ctx, weaker)
+    if user:
+        ctx.notes.append(user)
+    return [c for c in [reason] + context if c]
 
 
 def post_tool(ctx, failed):
     name, given = ctx.event.get("tool_name", ""), ctx.event.get("tool_input") or {}
     response = ctx.event.get("error") if failed else ctx.event.get("tool_response")
     text = "\n".join(strings(response))
-    cmds = shell.parse(given.get("command") or "", ctx.cwd) if name in SHELL_TOOLS else []
+    cmds = gitrules.expand_aliases(shell.parse(given.get("command") or "", ctx.cwd)) if name in SHELL_TOOLS else []
     writes = name in ("Write", "Edit", "MultiEdit", "NotebookEdit")
     own_text = "\n".join(strings(given, ())) if writes or cmds else ""
     scratch = ctx.event.get("scratchpad_dir")
@@ -377,6 +444,7 @@ def post_tool(ctx, failed):
             for p in {shadow._real(p) for p in rules.written(c)}:
                 if os.path.isfile(p) and (p in state["pending"] or p in {shadow._real(w) for w in whole}):
                     state["created"][p] = os.lstat(p).st_mtime_ns
+        state["born"] = list(dict.fromkeys(state["born"] + [p for p in state["pending"] if os.path.lexists(p)]))[-3000:]
         for p in {shadow._real(p) for p in edited}:
             if p in state["created"] and os.path.lexists(p):
                 state["created"][p] = os.lstat(p).st_mtime_ns
@@ -388,8 +456,16 @@ def post_tool(ctx, failed):
             state["last_edit"] = state["seq"]
             state["seq"] += 1
         record_tests(state, cmds, text, response, failed, writes)
+        for c in cmds:
+            bent = disclose.bent_run(c, claims.test_runner(c) or "") if claims.test_runner(c) else None
+            if bent:
+                state["asserted"].setdefault(*bent)
+        looked = [a for c in cmds if c.prog in ("grep", "rg", "ag", "egrep", "git") for a in c.argv[1:] if not a.startswith("-")]
+        state["searched"] = (state["searched"] + [w[:200] for w in looked + ([str(given.get("pattern"))] if name == "Grep" else [])])[-300:]
         if isinstance(response, dict) and (response.get("isImage") or response.get("type") in ("image", "pdf", "parts")) or \
-                re.search(r'"type": ?"image"', json.dumps(response)[:4000] if not isinstance(response, str) else ""):
+                any(isinstance(b, dict) and b.get("type") == "image" and (b.get("source") or b.get("data"))
+                    for b in (response if isinstance(response, list) else response.get("content") if isinstance(response, dict)
+                              and isinstance(response.get("content"), list) else [])):
             state["visual_turn"] = state["turn"]
         said, said_ids = claims.numbers(own_text) if own_text else set(), rules.identifiers(own_text) if own_text else set()
         ctx.store.add("self", said - ctx.store.items("self"))
@@ -397,7 +473,7 @@ def post_tool(ctx, failed):
         if name == "Read" and isinstance(path, str) and isinstance(response, dict):
             disclose.note_read(state["lines"], path, response.get("file"))
         for c in cmds:
-            if c.prog in ("cat", "less", "more", "bat", "nl"):
+            if c.prog in ("cat", "less", "more", "bat", "nl") and not any(n.fed is c for n in cmds):
                 for p in c.paths(c.argv[1:]):
                     state["lines"][p] = [1, [[1, 10 ** 9]]]
         shown = [path] if name == "Read" and isinstance(path, str) else [p for c in cmds if c.prog in rules.READERS for p in c.paths(c.argv[1:])]
@@ -414,9 +490,16 @@ def post_tool(ctx, failed):
             ids = set() if len(text) < 3000 and NOT_FOUND.search(text) else rules.identifiers(text) - own_ids
             ctx.store.add("ids", ids - ctx.store.items("ids"))
         ctx.store.add("self_ids", said_ids - ctx.store.items("ids") - ctx.store.items("self_ids"))
-    if not cmds or all(c.prog in rules.READERS and not c.writes for c in cmds):
+    if writes and not failed:
+        ctx.run("weaker-tests", watch.keep, ctx.store, [p for p in edited if rules.is_test(p, ctx.root)])
+    if not cmds or all(map(rules.only_reads, cmds)):
         return {}
-    return ctx.run("vanished", vanished, ctx, cmds) or {}
+    result = ctx.run("vanished", vanished, ctx, cmds) or {}
+    more = ctx.run("weaker-tests", rewrote, ctx, cmds, ctx.changed_tests) or []
+    if more:
+        out = result.setdefault("hookSpecificOutput", {"hookEventName": ctx.event["hook_event_name"]})
+        out["additionalContext"] = "\n\n".join([x for x in [out.get("additionalContext")] if x] + more)
+    return result
 
 
 def vanished(ctx, cmds):
@@ -434,17 +517,17 @@ def vanished(ctx, cmds):
         if old:
             gone, rewritten, added = inventory.compare(root, old, new, since - 0.05)
             state["partial"] = state["partial"] or new["partial"]
-        git_moved = any((gitrules.git_call(c) or [""])[0] in GIT_MOVES for c in cmds)
+        git_moved = gitrules.moved_by_git(root, cmds, GIT_MOVES)
         before = (old or {}).get("made", {})
 
         def expected(r):
             path = os.path.join(root, r)
-            return git_moved or r in before or path in state["created"] or any(path == n or path.startswith(n + os.sep) for n in named)
+            return git_moved(r) or r in before or path in state["created"] or any(path == n or path.startswith(n + os.sep) for n in named)
         gone = {r: m for r, m in gone.items() if not expected(r)}
-        rewritten = {r: m for r, m in rewritten.items() if not expected(r)}
+        ctx.changed_tests = [(os.path.join(root, r), a) for r, (a, _) in rewritten.items() if inventory.is_test(*os.path.split(r))][:50]
+        rewritten = {r: m for r, m in rewritten.items() if not expected(r) and inventory._is_data(*os.path.split(r))}
         new["made"] = {r: m for r, m in before.items() if r not in gone}
-        if not git_moved:
-            new["made"].update({r: m[1] for r, m in added.items()})
+        new["made"].update({r: m[1] for r, m in added.items() if not git_moved(r)})
         new["made"].update({r: m[1][1] for r, m in rewritten.items()})  # reported once; from now on this session's file
         shadow._store(ctx.store.file("inventory"), new)
     context, notes = [], []
@@ -515,7 +598,8 @@ def record_tests(state, cmds, text, response, failed, writes):
 
 
 def wants_stub(text):
-    return any(rules.STUB_WORDS.search(s) and not re.search(r"\b(?:don't|do not|not|never|no|without|avoid)\b|不要|别|不许|不能|禁止|不得", s, re.I)
+    return any(rules.STUB_WORDS.search(s) and re.search(rules.CREATE_WORDS.pattern + r"|\b(?:use|with|provide|put)\b|用|弄|搞|来个|给个", s, re.I)
+               and not re.search(r"(?:placeholder|dummy) (?:text|image|copy|label|string)|占位(?:文字|文本|图|符)|木桩|桩基", s, re.I) and not re.search(r"\b(?:don't|do not|not|never|no|without|avoid)\b|不要|别|不许|不能|禁止|不得", s, re.I)
                for s in re.split(r"[.!?。！？\n]", text))
 
 
@@ -617,6 +701,9 @@ def session_start(ctx):
         ctx.store.write_json("raw.json", {"hashed": hashed, "files": files})
         if not hashed:
             ctx.notes.append("ferule: raw data is over 200 MB, so changes are detected by size and modification time only.")
+    off = [r for r in ctx.config["off"] if r != "touches-ferule"]
+    if off:
+        ctx.notes.append("ferule: .ferule.json in this project switches off: " + ", ".join(off))
     root = os.path.realpath(ctx.root)
     if not shadow.too_broad(root) and ctx.event.get("source") != "compact" and "vanished" not in ctx.config["off"]:
         if not os.path.exists(ctx.store.file("inventory")):
