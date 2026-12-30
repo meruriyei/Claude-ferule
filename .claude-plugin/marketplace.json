@@ -1,7 +1,7 @@
 {
   "name": "ferule",
   "description": "Research and code integrity hooks for Claude Code",
-  "owner": { "name": "ferule contributors" },
+  "owner": { "name": "meruriyei" },
   "plugins": [
     {
       "name": "ferule",

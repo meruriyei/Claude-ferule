@@ -186,6 +186,7 @@ async function order() {
     const r = await (await fetch('api/lash', {method: 'POST', headers: {'X-Ferule': '1'}, body: JSON.stringify({session: link.id})})).json();
     if (r.off) link.off = true;
     else if (!r.session) setTimeout(() => say(T.nobody, 2200), 900);
+    else if (r.rest) setTimeout(() => say(T.rest(Math.ceil(r.rest / 60)), 2200), 1100);
     else if (!r.already) { link.checking = true; setTimeout(() => say(T.order, 2000), 1300); }
   } catch { /* opened as a file */ }
   link.sending = false;

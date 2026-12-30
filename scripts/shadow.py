@@ -332,8 +332,11 @@ def prune(shadow):
     names = [os.path.join(shadow, n) for n in (os.listdir(shadow) if os.path.isdir(shadow) else [])]
     old = [os.path.join(n, "old", x) for n in names if os.path.isdir(os.path.join(n, "old")) for x in os.listdir(os.path.join(n, "old"))]
     for path in [n for n in names if not os.path.basename(n).startswith("base-")] + old:
-        if os.path.exists(path) and os.path.getmtime(path) < limit:
-            shutil.rmtree(path, ignore_errors=True)
+        try:
+            if os.path.getmtime(path) < limit:
+                shutil.rmtree(path, ignore_errors=True)
+        except OSError:  # another session was faster
+            pass
 
 
 def find_copies(data, root, wanted):

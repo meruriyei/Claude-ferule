@@ -61,21 +61,22 @@ def sessions():
             continue
         state = load(os.path.join(folder, 'state.json')) or {}
         owed, last = state.get('check'), (state.get('checks') or [None])[-1]
-        checking = os.path.exists(os.path.join(folder, 'lash.json')) or bool(owed) and now['state'] == 'busy'
+        checking = os.path.exists(os.path.join(folder, 'lash.json')) or selfcheck.under_way(state, now['state'] == 'busy')
         found.append({'id': sid, 'title': title(state.get('transcript')) or now.get('name', ''), 'busy': now['state'] == 'busy',
-                      'at': now.get('at', 0), 'checking': checking, 'points': owed['n'] if owed else 0, 'last': last, 'folder': folder})
+                      'at': now.get('at', 0), 'checking': checking, 'points': owed['n'] if owed else 0, 'last': last, 'rest': selfcheck.rest(state), 'folder': folder})
     return sorted(found, key=lambda s: (s['busy'], s['at']), reverse=True)
 
 
 def lash(sid=None):
-    """Whip one session, the first by default. A session already checking itself is not asked twice, and none while ferule is off."""
+    """Whip one session, the first by default. A session already checking itself is not asked twice,
+    one that has just done so is left alone for a while, and none is asked while ferule is off."""
     if store.is_off():
         return {'session': None, 'off': True}
     for s in sessions():
         if not sid or s['id'] == sid:
-            if not s['checking']:
+            if not s['checking'] and not s['rest']:
                 selfcheck.ask(s['folder'])
-            return {'session': s['id'], 'title': s['title'], 'already': s['checking']}
+            return {'session': s['id'], 'title': s['title'], 'already': s['checking'], 'rest': 0 if s['checking'] else s['rest']}
     return {'session': None}
 
 

@@ -227,9 +227,11 @@ def _clean(cwd, top, args):
     f = flags(args, "e")
     if not f & {"-f", "--force"} or f & {"-n", "--dry-run"}:
         return [], []
-    dry = [a if a.startswith("--") else "-" + re.sub("[fqi]", "", a[1:]) if a.startswith("-") else a
-           for a in args if a not in ("--force", "--quiet", "--interactive")]
-    code, data = git(cwd, "clean", "-n", *(["-ff"] if sum(a.count("f") for a in args if re.match(r"-\w+$", a)) > 1 else []),
+    def short(a):  # -fdeNAME: what follows the e is a pattern, not options
+        head, e, name = a[1:].partition("e")
+        return head, "-" + re.sub("[fqi]", "", head) + e + name
+    dry = [a if a.startswith("--") or not a.startswith("-") else short(a)[1] for a in args if a not in ("--force", "--quiet", "--interactive")]
+    code, data = git(cwd, "clean", "-n", *(["-ff"] if sum(short(a)[0].count("f") for a in args if re.match(r"-\w", a)) > 1 else []),
                      *[a for a in dry if a != "-"])
     gone = [_unquote(ln.split(" ", 2)[2]) for ln in os.fsdecode(data).splitlines() if ln.startswith("Would remove ")]
     if code or not gone:

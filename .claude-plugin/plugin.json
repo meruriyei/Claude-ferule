@@ -1,6 +1,18 @@
 {
   "name": "ferule",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Stops fabricated data, unfounded claims, weakened tests and lost work at the moment they happen. Deterministic rules, no model calls, no network.",
-  "keywords": ["hooks", "research-integrity", "testing", "git", "safety"]
+  "author": {
+    "name": "meruriyei"
+  },
+  "homepage": "https://github.com/meruriyei/Claude-ferule",
+  "repository": "https://github.com/meruriyei/Claude-ferule",
+  "license": "MIT",
+  "keywords": [
+    "hooks",
+    "research-integrity",
+    "testing",
+    "git",
+    "safety"
+  ]
 }

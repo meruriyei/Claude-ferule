@@ -296,6 +296,13 @@ class SecondReading(Shell):
         self.ran("cat long.py | head -n 40")
         self.assertIn("long.py", self.stop("读完了。")["reason"])
 
+    def test_clean_with_an_exception_in_one_word(self):
+        self.repo()
+        self.write("fig", "1\n")
+        self.allowed(self.bash("git clean -fdefig"))
+        self.write("work.txt", "1\n")
+        self.denied(self.bash("git clean -fdefig"), "lost-work")
+
     def test_rules_switched_off_by_the_project_are_named(self):
         self.write(".ferule.json", '{"off": ["touches-ferule", "lost-work"]}')
         self.assertIn("switches off: lost-work", self.hook("SessionStart", source="startup")["systemMessage"])
@@ -318,7 +325,9 @@ class Replies(unittest.TestCase):
     def test_runners_behind_options(self):
         for text in ("conda run -n env pytest", "uv run --python 3.11 pytest", "coverage run --source src -m pytest"):
             self.assertEqual(claims.test_runner(shell.parse(text, "/")[0]), "pytest", text)
-        self.assertIsNone(claims.test_runner(shell.parse("cargo check", "/")[0]))
+        for text in ("cargo check", "npm run check", "pnpm type:check"):
+            self.assertIsNone(claims.test_runner(shell.parse(text, "/")[0]), text)
+        self.assertEqual(claims.test_runner(shell.parse("make check", "/")[0]), "make test")
         self.assertEqual(claims.test_runner(shell.parse("env -u APP node --test test/a.test.mjs", "/")[0]), "node --test")
         self.assertTrue(claims.test_runner(shell.parse("python3 -c 'from test_stats import *; test_odd()'", "/")[0]))
         self.assertIsNone(claims.test_runner(shell.parse("python3 -c 'import stats; print(stats.test)'", "/")[0]))
@@ -333,6 +342,16 @@ class Replies(unittest.TestCase):
         shown = [c[0] for c in claims.claimed_numbers("`acc=0.943`, $0.9431$, 1.2e400; default 0.123, measured 0.456")]
         self.assertEqual(shown, ["0.943", "0.9431", "0.456"])
         self.assertEqual(claims.claimed_numbers("Set `lr=0.00125` and `atol=0.0013`, the mean stays."), [])
+
+    def test_a_sign_turned_round(self):
+        def left(reply, shown):
+            return claims.untraced_numbers(claims.claimed_numbers(reply), claims.numbers(shown, True), set())[0]
+        self.assertEqual(left("The mean change is -0.9431.", "mean 0.9431"), ["-0.9431" + claims.FLIPPED])
+        for reply, shown in (("The mean change is -0.9431.", "mean: -0.9431"), ("The mean change is −0.9431.", "[-0.9431]"), ("It fell by 0.9431.", "-0.9431"),
+                             ("Error went from 0.9531 to 0.0100, -0.9431.", "0.9531 0.0100 0.9431")):
+            with self.subTest(reply):
+                self.assertEqual(left(reply, shown), [])
+        self.assertNotIn("-31.0", claims.numbers("2026-12-31 a-31 (3)-31", True))
 
     def test_numbers_with_units_and_in_blocks(self):
         for text, shown in (("Mean latency was 41.37 ms.", ["41.37"]), ("The build took 41.37 s.", []), ("Result:\n```\naccuracy 0.9431\n```\n", ["0.9431"]),

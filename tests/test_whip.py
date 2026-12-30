@@ -1,4 +1,4 @@
-import json, os, sys, tempfile, threading, unittest, urllib.error, urllib.request
+import json, os, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts'))
@@ -59,6 +59,32 @@ class Whip(unittest.TestCase):
         self.assertEqual(whip.lash('a')['session'], 'a')
         self.assertTrue(os.path.exists(idle))
         self.assertIsNone(whip.lash('../a')['session'])
+
+    def state(self, sid, **state):
+        with open(os.path.join(self.tmp.name, 'sessions', sid, 'state.json'), 'w') as f:
+            json.dump(state, f)
+
+    def test_a_check_just_done_is_not_asked_for_again(self):
+        ago = lambda s: time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - s))
+        path = self.open_session('b', 'busy')
+        self.state('b', checks=[{'time': ago(60), 'ok': 3, 'dodged': False}])
+        out = whip.lash()
+        self.assertTrue(230 <= out['rest'] <= 240, out)
+        self.assertFalse(os.path.exists(path))
+        for check in ({'time': ago(301), 'dodged': False}, {'time': ago(5), 'dodged': True}, {}):
+            self.state('b', checks=[check] if check else [])
+            self.assertEqual(whip.lash()['rest'], 0)
+            os.remove(path)
+
+    def test_not_asked_twice_while_waking(self):
+        path = self.open_session('b', 'idle')
+        now = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime())
+        self.state('b', check={'seq': 1, 'n': 2, 'tries': 0, 'time': now})
+        self.assertTrue(whip.lash()['already'])
+        self.assertFalse(os.path.exists(path))
+        self.state('b', check={'seq': 1, 'n': 2, 'tries': 0, 'time': '2026-01-01T00:00:00'})      # interrupted long ago
+        self.assertFalse(whip.lash()['already'])
+        self.assertTrue(os.path.exists(path))
 
     def test_no_order_while_off(self):
         path = self.open_session('b', 'busy')

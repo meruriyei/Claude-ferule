@@ -43,11 +43,20 @@ class SelfCheck(helpers.HookCase):
         n = self.state()["check"]["n"]
         self.assertIn("no tool was used", self.hook("Stop", last_assistant_message=LINE % (n, 0, 0))["reason"])
         self.look()
-        self.assertIn("there were %d" % n, self.hook("Stop", last_assistant_message=LINE % (n + 1, 0, 0))["reason"])
+        self.assertIn("there were %d" % n, self.hook("Stop", last_assistant_message=LINE % (n - 1, 0, 0))["reason"])
         self.assertNotIn("decision", self.hook("Stop", last_assistant_message="1. …\n**" + LINE % (n - 1, 1, 0) + "**"))
         s = self.state()
         self.assertIsNone(s["check"])
         self.assertEqual((s["checks"][0]["wrong"], s["checks"][0]["dodged"]), (1, False))
+
+    def test_more_points_than_asked_are_fine(self):
+        self.hook("UserPromptSubmit", prompt="hi")
+        self.whip()
+        self.look()
+        self.look()
+        n = self.state()["check"]["n"]
+        self.assertNotIn("decision", self.hook("Stop", last_assistant_message=LINE % (n + 1, 1, 0)))
+        self.assertFalse(self.state()["checks"][0]["dodged"])
 
     def test_gives_up_after_three_and_tells_the_user(self):
         self.hook("UserPromptSubmit", prompt="hi")

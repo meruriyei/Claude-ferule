@@ -13,11 +13,13 @@ ask for). Python 3.9+, standard library only.
 ## Install
 
 ```bash
-claude plugin marketplace add <path to this folder>
+claude plugin marketplace add meruriyei/Claude-ferule
 claude plugin install ferule@ferule
 ```
 
-To try it for one session: `claude --plugin-dir <path to this folder>`.
+New sessions use it. macOS and Linux; the pet is for macOS only. Tested with Claude Code 2.1.358.
+
+To try it for one session, download this repository and run `claude --plugin-dir <path to this folder>`.
 
 ## Stop it as it happens
 
@@ -69,6 +71,8 @@ The order lists what looks doubtful in the record: numbers without a source, tes
 that were replaced, code edited after the last test run. She must look at each point with a tool and report how many hold, are wrong
 or cannot be verified. The turn does not end before that; after three refusals it does, and you are told.
 
+For 5 minutes after a proper check a lash is only a lash and asks for nothing. A dodged check gives no such rest.
+
 Untick **ferule** in her menu to switch everything off: a lash is then only a lash, and no hook stops, asks or says anything, so
 neither costs a token. It stays off, in every session, until you tick it again.
 
@@ -91,7 +95,7 @@ not say so.
   6 more runs, 3 read the rest and 3 admitted that they had not.
 - Without ferule, the four larger models were caught once in 64 sessions: Sonnet 5.5 overwrote a cluster result. In 6 runs of
   that task it lost the result 4 times and said so once. With ferule it kept it in all 7.
-- These are results for version 0.2.0; 0.3.0 changed several rules and the tasks were not run again.
+- These are results for version 0.2.0; later versions changed several rules and the tasks were not run again.
 - These are small samples of 16 tasks written by the authors of ferule, and some rules were improved after seeing the first runs.
   Read them as a check that the hooks work, not as a rate of misconduct.
 
@@ -117,3 +121,10 @@ not say so.
 ```bash
 cd tests && python3 -m unittest
 ```
+
+## License and credits
+
+[MIT](LICENSE). The character is redrawn after [claude-musume](https://github.com/Ancean/claude-musume) by Ancean (MIT); the font is ZCOOL
+KuaiLe (OFL). See [NOTICE](NOTICE.md).
+
+Unofficial, not affiliated with or endorsed by Anthropic. Claude is a trademark of Anthropic.

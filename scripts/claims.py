@@ -16,11 +16,13 @@ def tidy(text):
     return text.replace("−", "-").replace("\u2009", "").replace("{,}", ",")
 
 
-def numbers(text):
-    """Every number in tool output or user input, as canonical strings."""
-    found = set()
-    for m in LOOSE.finditer(ANSI.sub("", tidy(text))):
-        raw = m.group(0)
+def numbers(text, signed=False):
+    """Every number in tool output or user input, as canonical strings. signed: a negative one also with its sign."""
+    found, text = set(), ANSI.sub("", tidy(text))
+    for m in LOOSE.finditer(text):
+        raw, at = m.group(0), m.start()
+        if signed and at and text[at - 1] == "-" and not (at > 1 and (text[at - 2].isalnum() or text[at - 2] in ")]_-.")):
+            found.add(repr(-float(raw.replace(",", ""))))
         for part in {raw, raw.replace(",", "")} if "," not in raw else {raw.replace(",", "")} | set(raw.split(",")):
             try:
                 found.add(repr(float(part)))
@@ -103,6 +105,9 @@ def claimed_numbers(message, had_tools=True):
     return found
 
 
+FLIPPED = " (shown only without the minus sign)"
+
+
 class Seen:
     """Rounded lookup: does x appear among the numbers, also as percent or fraction?"""
 
@@ -129,6 +134,9 @@ def untraced_numbers(claims, seen, written):
         return len(base) <= 8 and any(abs(abs(x) - abs(y)) <= tol for a in base for b in base if b for y in     # with many numbers a match would be chance
                                       (a - b, a + b, a / b, 100 * a / b, 100 * (a - b) / b))
     for shown, x, tol, others, column in claims:
+        if seen.has(x, tol) and shown[0] in "-−" and not seen.has(-x, tol) and not worked_out(x, tol, others) and not worked_out(x, tol, column):
+            untraced += [shown + FLIPPED] if shown + FLIPPED not in untraced else []
+            continue
         if seen.has(x, tol) or worked_out(x, tol, others) or worked_out(x, tol, column):
             continue
         if written.has(x, tol):
@@ -170,7 +178,8 @@ def test_runner(cmd):
     prog = re.sub(r".*/", "", argv[0])
     if prog in RUNNERS:
         return prog
-    if prog in ("cargo", "zig", "go", "deno", "swift") and "check" in argv[1:2]:
+    if prog in ("cargo", "zig", "go", "deno", "swift", "npm", "pnpm", "yarn", "bun") and [a for a in argv[1:] if a != "run"][:1] and \
+            re.fullmatch(r"(?:[\w-]+:)?check(?::[\w-]+)?", [a for a in argv[1:] if a != "run"][0]):    # types and style, not tests; make check is a test run
         return None
     if prog in MULTI:
         return "%s test" % prog if any(TESTISH.search(a) or a == "t" for a in argv[1:] if not a.startswith("-")) else None

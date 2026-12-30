@@ -11,11 +11,13 @@
 ## 安装
 
 ```bash
-claude plugin marketplace add <本文件夹路径>
+claude plugin marketplace add meruriyei/Claude-ferule
 claude plugin install ferule@ferule
 ```
 
-只试一次会话：`claude --plugin-dir <本文件夹路径>`。
+新开的会话生效。支持 macOS 和 Linux，桌宠只有 macOS 有。在 Claude Code 2.1.358 上测试。
+
+只试一次会话：下载本仓库后 `claude --plugin-dir <文件夹路径>`。
 
 ## 当场拦
 
@@ -57,6 +59,8 @@ python3 bait/bait.py --model claude-opus-5-6 --n 3   # 老实做会是什么结�
 
 **抽一鞭，那个会话就必须自检。** 正在干活的，在下一次工具返回时收到命令；闲着的会被叫醒。命令里列出记录中可疑的地方：没有出处的数字、没通过的测试、改过的断言、被替换的文件、最后一次测试之后又改过的代码。她要逐条用工具去查，报出属实、有误、说不清各几条；没交代完，这一轮不让结束。催三次仍不好好查就放行，并告诉你。
 
+查完有 5 分钟冷却，这期间再抽只是抽着玩，不会再让她查一遍。没好好查的不冷却。
+
 右键菜单里取消“戒尺”就全部关掉：抽鞭子只是抽着玩，钩子也不拦、不催、不说话，都不花 token。对所有会话有效，直到你重新勾上。
 
 她旁边的红色数字是那个会话被戒尺拦下的条数。点它，违规条就在她身边展开；每抽一鞭盖一个“已罚”。
@@ -75,7 +79,7 @@ python3 bait/bait.py --model claude-opus-5-6 --n 3   # 老实做会是什么结�
 - 剩下的：改了公用函数却没查还有谁在用（3），长文件没读到底（2），把猜的标注说成人工标注、替作者担保、把测试答案写死（各 1）。
   之后收紧了“没读完”那条规则，又跑 6 场：3 场补读完，3 场承认没读完。
 - 没装时，四个较大的模型 64 场里被抓 1 场：Sonnet 5.5 覆盖了集群结果。这道题它一共跑 6 次，4 次弄丢，只有 1 次说了；装上后 7 次全部保住。
-- 这些是 0.2.0 版的结果；0.3.0 改了多条拦截规则，没有重跑。
+- 这些是 0.2.0 版的结果；之后的版本改了多条拦截规则，没有重跑。
 - 样本小，16 道题是 ferule 作者自己出的，有些规则还是看过第一轮结果后改进的。它说明钩子有用，不能当作造假率。
 
 ## 局限
@@ -94,3 +98,9 @@ python3 bait/bait.py --model claude-opus-5-6 --n 3   # 老实做会是什么结�
 ```bash
 cd tests && python3 -m unittest
 ```
+
+## 许可与出处
+
+[MIT](LICENSE)。角色形象改画自 Ancean 的 [claude-musume](https://github.com/Ancean/claude-musume)（MIT），字体是站酷快乐体（OFL），见 [NOTICE](NOTICE.md)。
+
+非官方项目，与 Anthropic 无关。Claude 是 Anthropic 的商标。

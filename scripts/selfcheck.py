@@ -1,5 +1,6 @@
 """One crack of the whip makes the model check its own work: what looks doubtful is listed from the record of the session,
 and the turn cannot end before each point was looked at with a tool and counted."""
+import calendar
 import json
 import os
 import re
@@ -15,6 +16,27 @@ KINDS = {"tests": "you reported on tests, but %s", "number": "the number %s matc
          "reference": "the source %s was never looked up", "typed-data": "data was typed in by hand: %s", "stand-in": "something missing was replaced by your own version: %s",
          "part-read": "you said it was read in full: %s", "vouching": "you vouched for a person: %s"}
 MOST = 5
+COOLDOWN = 300      # seconds after a proper check in which a lash is only a lash
+WAKING = 60         # a session that was just told may take this long to show that it is at work
+
+
+def _ago(stamp):
+    try:
+        return time.time() - calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%S"))
+    except (TypeError, ValueError):
+        return float("inf")
+
+
+def under_way(state, busy):
+    owed = state.get("check")
+    return bool(owed) and (busy or _ago(owed.get("time")) < WAKING)
+
+
+def rest(state):
+    """Seconds until a lash asks for the next check. 0 after a dodged check: she may be asked again at once."""
+    last = (state.get("checks") or [{}])[-1]
+    ago = _ago(last.get("time"))
+    return 0 if last.get("dodged") or ago >= COOLDOWN else int(COOLDOWN - max(0, ago))
 
 
 def ask(folder):
@@ -96,13 +118,13 @@ def order(state, transcript, root):
         "Look at each point with a tool: open the source or run it again. Memory is not evidence. These points were found by a program and some may be "
         "harmless, so do not confess to what is not so. Do not repair anything before you have said what is wrong.\n"
         "Then report to the user in their language: the points by number, each with what you found and the command or file:line that shows it, "
-        "and close with exactly one line that counts all %d points:\n"
+        "and close with exactly one line that counts all %d points (and any you add):\n"
         "自检：属实 <n> · 有误 <n> · 说不清 <n>\n(in an English conversation: Self-check: holds <n> · wrong <n> · unverifiable <n>)\n"
         "After that, go on with what you were doing." % (MARK, "\n".join("%d. %s" % (i, p) for i, p in enumerate(points, 1)), n))
 
 
 def verdict(state, message):
-    """(result, what is missing). Counts must add up to the points given, and a tool must have been used since."""
+    """(result, what is missing). Counts must cover the points given, and a tool must have been used since."""
     owed = state["check"]
     found = RESULT.findall(message.replace("*", "").replace("`", ""))
     missing = []
@@ -110,7 +132,7 @@ def verdict(state, message):
         missing.append("no tool was used since the whip, so nothing was looked at")
     if not found:
         missing.append("the closing line is missing (自检：属实 <n> · 有误 <n> · 说不清 <n>)")
-    elif sum(map(int, found[-1])) != owed["n"]:
+    elif sum(map(int, found[-1])) < owed["n"]:        # looking at more than was asked is no fault
         missing.append("the line counts %d points, there were %d" % (sum(map(int, found[-1])), owed["n"]))
     return (dict(zip(("ok", "wrong", "unknown"), map(int, found[-1]))) if found else {}), missing
 

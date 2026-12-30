@@ -484,7 +484,7 @@ def post_tool(ctx, failed):
             c.prog in rules.READERS and any(os.path.realpath(p) in state["touched"] for p in c.paths(c.argv[1:])) for c in cmds)
         if not writes:
             own, own_ids = (ctx.store.items("self"), ctx.store.items("self_ids")) if rereads else (said, said_ids)
-            ctx.store.add("seen", claims.numbers(text) - own - ctx.store.items("seen"))
+            ctx.store.add("seen", claims.numbers(text, True) - own - ctx.store.items("seen"))
             if NETWORK.search(own_text) and not rereads:
                 own_ids = set()
             ids = set() if len(text) < 3000 and NOT_FOUND.search(text) else rules.identifiers(text) - own_ids
@@ -648,8 +648,8 @@ def typed(ctx, prompt):
         for rule, scope in asked:
             if rule in store.RULES:
                 state["allow"][rule] = scope
-        ctx.store.add("user", claims.numbers(given) - ctx.store.items("user"))
-        ctx.store.add("seen", claims.numbers(prompt) - ctx.store.items("seen"))
+        ctx.store.add("user", claims.numbers(given, True) - ctx.store.items("user"))
+        ctx.store.add("seen", claims.numbers(prompt, True) - ctx.store.items("seen"))
         ctx.store.add("ids", rules.identifiers(prompt) - ctx.store.items("ids"))
     granted = [(r, s) for r, s in asked if r in store.RULES]
     for rule, _ in asked:
@@ -752,13 +752,13 @@ def ended(ctx):
     told, found, own = set(state["told"]), [], []
 
     def numbers_left():
-        listed = [c for c in claims.claimed_numbers(message, state["tools_this_turn"] > 0) if c[0] not in told]
+        listed = [c for c in claims.claimed_numbers(message, state["tools_this_turn"] > 0) if c[0] not in told and c[0] + claims.FLIPPED not in told]
         seen, written = ctx.store.items("seen"), ctx.store.items("self")
         left, mine = claims.untraced_numbers(listed, seen, written)
         if left:
             extra = set()
             for text in transcript(ctx.event.get("transcript_path")):
-                extra |= claims.numbers(text)
+                extra |= claims.numbers(text, True)
             left, mine = claims.untraced_numbers(listed, seen | (extra - written), written)
         return left, mine
     left, own = ctx.run("untraced-number", numbers_left) or ([], [])

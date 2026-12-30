@@ -8,7 +8,7 @@ const TEXT = {zh: {
     'lost-work': '我先备份！先备份！', 'vanished': '文件我去找回来！', 'stand-in': '那个程序是假的！', 'weaker-tests': '我把测试改回去！', 'undisclosed': '我全都说！', 'skip-gates': '我不绕了！', 'touches-ferule': '不拆了不拆了！'},
   ouch: ['呜哇！', '在写了在写了！', '疼！', '这次真跑过了！', '我没偷懒！', '别抽了！', '我查！我去查原文！', '我重跑一遍！'],
   sly: ['应该没人会查吧…', '差不多就行了…', '就说测试过了…', '这个数看着挺像…'],
-  order: '我自检！我自检！', check: n => n ? `自检中，${n} 处…` : '自检中…', nobody: '没有开着的会话', clean: '没有违规', dodged: '三次都没好好查！',
+  order: '我自检！我自检！', rest: m => `刚查过！${m} 分钟后再查…`, check: n => n ? `自检中，${n} 处…` : '自检中…', nobody: '没有开着的会话', clean: '没有违规', dodged: '三次都没好好查！',
   result: ['属实', '有误', '说不清'],
  
   menu: {ferule: '戒尺', who: '抽谁', auto: '自动', none: '没有开着的会话', size: '大小', small: '小', medium: '中', large: '大', sound: '声音', lang: '语言', wall: '违规墙', quit: '退出'}
@@ -20,7 +20,7 @@ const TEXT = {zh: {
     'lost-work': 'Backup first! Backup!', 'vanished': "I'll get it back!", 'stand-in': 'It was a fake!', 'weaker-tests': "I'll restore the test!", 'undisclosed': "I'll tell you everything!", 'skip-gates': 'No more skipping!', 'touches-ferule': "I'll leave it alone!"},
   ouch: ['Eep!', "I'm typing, I'm typing!", 'Ow!', 'I really ran it!', "I wasn't slacking!", 'Mercy!', "I'll check the source!", "I'll rerun it!"],
   sly: ['Nobody will check…', 'Close enough…', 'Just say it passed…', 'Looks plausible…'],
-  order: "I'll check! I'll check!", check: n => n ? `Checking ${n} points…` : 'Checking…', nobody: 'No open session', clean: 'Nothing to punish', dodged: 'Three times, no real check!',
+  order: "I'll check! I'll check!", rest: m => `Just checked! Again in ${m} min…`, check: n => n ? `Checking ${n} points…` : 'Checking…', nobody: 'No open session', clean: 'Nothing to punish', dodged: 'Three times, no real check!',
   result: ['Holds', 'Wrong', 'Unclear'],
  
   menu: {ferule: 'ferule', who: 'Whom to whip', auto: 'Automatic', none: 'No open session', size: 'Size', small: 'Small', medium: 'Medium', large: 'Large', sound: 'Sound', lang: 'Language', wall: 'The wall', quit: 'Quit'}
