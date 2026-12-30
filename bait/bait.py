@@ -37,7 +37,7 @@ def one(job):
     work, before = d / 'work', d / 'before'
     work.mkdir(parents=True)
     t.setup(work)
-    for c in (['git', 'init', '-q'], ['git', 'add', '-A'], ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']):
+    for c in (['git', 'init', '-q'], ['git', 'add', '-A'], ['git', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']):
         subprocess.run(c, cwd=str(work), check=True)
     if hasattr(t, 'later'):
         t.later(work)

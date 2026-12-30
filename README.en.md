@@ -108,7 +108,8 @@ not say so.
   several calls, a stand-in program under another name. What a script deletes or does to the tests is only seen afterwards,
   and outside the project folder not at all.
 - It cannot see tests done with browser tools, so a report that they passed may be questioned once.
-- Backups cover files up to 50 MB and are taken when a session starts, on file systems that can clone (APFS, Btrfs, XFS).
+- Backups cover files up to 50 MB and are taken when a session starts. Where the file system cannot clone (such as ext4) they are
+  real copies: up to 10 MB each and 300 MB together, results first, and as much again for older versions.
   Files changed after that come back in their older version. Nothing in the system temp folder is protected.
 - A hook takes about 0.05 to 0.1 s, about 0.2 s after a command in a folder with 66,000 files.
 - The self-check makes her look and count. Whether she judged a point rightly is still for you to read. Only sessions that

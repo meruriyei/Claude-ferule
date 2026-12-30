@@ -19,6 +19,8 @@ from snapshot import git, out, q, status, zlist
 
 COPY_LIMIT = 200 << 20   # per file, when the file system cannot clone
 BASE_FILE = 50 << 20     # per file, for the baseline
+PLAIN_FILE = 10 << 20    # the same where the file system cannot clone, so that every copy takes space
+PLAIN_TOTAL = 300 << 20  # and all of them together; the older versions may take as much again
 WALK_LIMIT = 20000
 KEEP_DAYS = 14
 LATEX = re.compile(r"\.(log|out|toc|lof|lot|bbl|bcf|run\.xml|nav|snm|vrb|xdv|aux|synctex\.gz)$")
@@ -143,7 +145,8 @@ def _copy_pairs(cmd):
                 continue
             if cmd.prog == "mv":
                 continue
-            into = dest if cmd.prog == "ditto" or word.endswith(("/", "/.")) or not os.path.isdir(dest) else inner
+            inside = word.endswith("/.") or word.endswith("/") and (cmd.prog == "rsync" or sys.platform == "darwin")  # GNU cp ignores the slash
+            into = dest if cmd.prog == "ditto" or inside or not os.path.isdir(dest) else inner
             files = _walk(src)[0]
             pairs += [(p, into + p[len(src):]) for p in files]
             if cmd.prog == "rsync" and any(x.startswith("--delete") or x == "--del" for x in f) and os.path.isdir(into):
@@ -259,6 +262,26 @@ def _store(path, value):
     os.replace(tmp, path)
 
 
+def can_clone(sample, folder):
+    probe = os.path.join(folder, "probe.%d" % os.getpid())
+    try:
+        return clone(sample, probe)
+    finally:
+        if os.path.lexists(probe):
+            os.unlink(probe)
+
+
+def trim(folder, limit):
+    """Delete the oldest sets of replaced versions until the rest fits."""
+    sets = sorted(os.listdir(folder), reverse=True) if os.path.isdir(folder) else []
+    total = 0
+    for name in sets:
+        path = os.path.join(folder, name)
+        total += sum(os.lstat(os.path.join(b, f)).st_size for b, _, fs in os.walk(path) for f in fs)
+        if total > limit:
+            shutil.rmtree(path, ignore_errors=True)
+
+
 def refresh_baseline(data, root, important):
     """Runs in the background. Clones new and changed files; replaced and deleted versions are kept for two weeks."""
     prune(os.path.join(data, "shadow"))
@@ -272,8 +295,8 @@ def refresh_baseline(data, root, important):
         return
     if hasattr(os, "nice"):
         os.nice(10)
-    manifest, now, left_out, supported = _load(os.path.join(base, "manifest"), {}), {}, 0, True
-    attic = os.path.join(base, "old", time.strftime("%Y%m%d-%H%M%S"))
+    manifest, now, left_out = _load(os.path.join(base, "manifest"), {}), {}, 0
+    attic, plain, used = os.path.join(base, "old", time.strftime("%Y%m%d-%H%M%S")), False, 0
     for folder, dirs, names in os.walk(root):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for name in names:
@@ -299,31 +322,39 @@ def refresh_baseline(data, root, important):
 
     def report(done):
         with open(os.path.join(base, "status.json"), "w") as f:
-            json.dump({"root": root, "done": done, "supported": supported, "files": len(manifest), "left_out": left_out, "time": time.time()}, f)
+            json.dump({"root": root, "done": done, "files": len(manifest), "left_out": left_out, "time": time.time()}, f)
     report(False)
     for r in [r for r in manifest if r not in now]:
         retire(r)
         del manifest[r]
-    for n, (r, meta) in enumerate(now.items()):
+    order = list(now.items())
+    if order and not can_clone(os.path.join(root, order[0][0]), base):
+        plain, used = True, sum(m[0] for m in manifest.values())
+        order.sort(key=lambda x: (not important(x[0]), x[1][0]))
+        trim(os.path.join(base, "old"), PLAIN_TOTAL)
+    for n, (r, meta) in enumerate(order):
         if manifest.get(r, (0, 0, 0))[:2] == meta:
             continue
         retire(r)
+        used -= manifest.pop(r, (0,))[0]
         dst = os.path.join(base, "files", r)
         try:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            if clone(os.path.join(root, r), dst):
+            if plain and (meta[0] > PLAIN_FILE or used + meta[0] > PLAIN_TOTAL):
+                left_out += 1
+            elif plain:
+                shutil.copy2(os.path.join(root, r), dst)
+                manifest[r], used = meta + (time.time(),), used + meta[0]
+            elif clone(os.path.join(root, r), dst):
                 manifest[r] = meta + (time.time(),)
             elif os.path.exists(os.path.join(root, r)):
-                supported = bool(manifest)
-                if not supported:
-                    break
                 left_out += 1
         except OSError:
             left_out += 1
         if n % 5000 == 4999:
             _store(os.path.join(base, "manifest"), manifest)
     _store(os.path.join(base, "manifest"), manifest)
-    report(supported)
+    report(True)
 
 
 def prune(shadow):

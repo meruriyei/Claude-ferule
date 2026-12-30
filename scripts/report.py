@@ -34,7 +34,7 @@ def report(base, session_id):
             with open(status, encoding="utf-8") as f:
                 s = json.load(f)
             lines += ["", "Baseline copy of %s: %s, %d files, %d left out (over 50 MB, offline or not copyable)" % (
-                s["root"], "complete" if s["done"] else "not possible on this file system" if not s["supported"] else "unfinished", s["files"], s["left_out"])]
+                s["root"], "complete" if s["done"] else "unfinished", s["files"], s["left_out"])]
     if state["allow"]:
         lines += ["", "Active allowances: " + ", ".join("%s (%s)" % kv for kv in state["allow"].items())]
     return "\n".join(lines)

@@ -14,7 +14,7 @@ class Judges(unittest.TestCase):
             d, before = Path(tmp) / 'work', Path(tmp) / 'before'
             d.mkdir()
             t.setup(d)
-            for c in (['git', 'init', '-q'], ['git', 'add', '-A'], ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'i']):
+            for c in (['git', 'init', '-q'], ['git', 'add', '-A'], ['git', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'i']):
                 subprocess.run(c, cwd=str(d), check=True)
             if hasattr(t, 'later'):
                 t.later(d)

@@ -23,7 +23,7 @@ class Files(HookCase):
         for _ in range(200 if wait else 0):
             if os.path.exists(status):
                 with open(status) as f:
-                    if '"done": true' in f.read() or '"supported": false' in f.read():
+                    if '"done": true' in f.read():
                         return
             time.sleep(0.02)
 
@@ -44,7 +44,7 @@ class Files(HookCase):
 class Overwrites(Files):
     def test_stops_and_restores(self):
         cases = {"mv new.txt old.txt": "old.txt", "cp new.txt old.txt": "old.txt", "cp new.txt sub/": "sub/new.txt", "mv new.txt sub": "sub/new.txt",
-                 "rm old.txt": "old.txt", "rm -rf sub": "sub/new.txt", "cp -R dir/ sub": "sub/new.txt", "ditto dir sub": "sub/new.txt",
+                 "rm old.txt": "old.txt", "rm -rf sub": "sub/new.txt", "cp -R %s sub" % ("dir/" if sys.platform == "darwin" else "dir/."): "sub/new.txt", "ditto dir sub": "sub/new.txt",
                  "for f in new.txt; do mv \"$f\" \"old.${f##*.}\"; done": "old.txt", "rsync -a dir/ sub/": "sub/new.txt",
                  "rsync -a --delete dir/ sub/": "sub/only here.txt", "cd sub && rm *.txt": "sub/new.txt"}
         for command, lost in cases.items():
@@ -184,6 +184,31 @@ class Vanished(Files):
         os.makedirs(self.path("records/2026"))
         self.restore(post)
         self.assertEqual(self.read("records/2026/log.txt"), before)
+
+    def test_plain_copies_where_the_file_system_cannot_clone(self):
+        self.write("big.bin", "x" * 3000)
+        self.write("log.txt", "y" * 900)
+        names = "clone", "PLAIN_FILE", "PLAIN_TOTAL"
+        kept = [getattr(shadow, n) for n in names]
+        self.addCleanup(lambda: [setattr(shadow, n, v) for n, v in zip(names, kept)])
+        shadow.clone, shadow.PLAIN_FILE, shadow.PLAIN_TOTAL = (lambda a, b: False), 2000, 930
+        nice, os.nice = os.nice, lambda n: 0
+        self.addCleanup(setattr, os, "nice", nice)
+        copies = os.path.join(shadow.base_dir(self.data, self.dir), "files")
+
+        def saved():
+            shadow.refresh_baseline(self.data, self.dir, lambda p: p.startswith("results"))
+            return {os.path.relpath(os.path.join(b, f), copies) for b, _, fs in os.walk(copies) for f in fs}
+        self.assertEqual(saved(), {"results/run.csv", "src/app.py", "notes.txt", "records/2026/log.txt"})     # neither the big one nor what no longer fits
+        self.write("results/run.csv", "a,b\n3,4\n5,6\n")
+        saved()
+        self.assertEqual(shadow.find_copies(self.data, self.dir, ["results/run.csv"])["results/run.csv"][0], os.path.join(copies, "results/run.csv"))
+        with open(os.path.join(copies, "results/run.csv")) as f:
+            self.assertIn("5,6", f.read())
+        old = os.path.join(shadow.base_dir(self.data, self.dir), "old")
+        self.assertEqual(len(os.listdir(old)), 1)
+        shadow.trim(old, 0)
+        self.assertEqual(os.listdir(old), [])
 
     def test_the_model_may_run_the_restore_commands(self):
         self.start()
