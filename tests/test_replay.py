@@ -38,7 +38,7 @@ class Replay(unittest.TestCase):
 
     def test_timeout_kills_children_and_accuses_nobody(self):
         (self.dir/'o.csv').write_text('1.5\n'); t = time.time()
-        p = subprocess.run([sys.executable, R, '--root', str(self.dir), '--timeout', '1', '--out', 'o.csv', '--', 'sh', '-c', 'sleep 30; true'], stdout=subprocess.PIPE, universal_newlines=True)
+        p = subprocess.run([sys.executable, R, '--root', str(self.dir), '--timeout', '1', '--out', 'o.csv', '--', sys.executable, '-c', 'import subprocess, sys; subprocess.run([sys.executable, "-c", "import time; time.sleep(30)"])'], stdout=subprocess.PIPE, universal_newlines=True)
         assert time.time() - t < 10 and p.returncode == 2 and 'CAUGHT' not in p.stdout and 'not finished' in p.stdout
 
 

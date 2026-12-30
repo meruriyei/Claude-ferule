@@ -16,6 +16,7 @@ import time
 
 from gitrules import BUILD, JUNK, Finding, copy_args, flags, rm_targets
 from snapshot import git, out, q, status, zlist
+import system
 
 COPY_LIMIT = 200 << 20   # per file, when the file system cannot clone
 BASE_FILE = 50 << 20     # per file, for the baseline
@@ -36,8 +37,8 @@ def in_temp(path):
 def disposable(path, root):
     """Caches, build products and lock files, judged by their place below the project root."""
     root = os.path.realpath(root) + os.sep
-    r = path[len(root):] if path.startswith(root) else path
-    if JUNK.search(r) or PASSING.search(r) or SKIP_DIRS & set(r.split(os.sep)[:-1]):
+    r = system.slashes(path[len(root):] if path.startswith(root) else path)
+    if JUNK.search(r) or PASSING.search(r) or SKIP_DIRS & set(r.split("/")[:-1]):
         return True
     return bool(LATEX.search(r)) and os.path.exists(LATEX.sub("", path) + ".tex")
 
@@ -65,7 +66,7 @@ def save(files, store_dir):
     """Copy files to store_dir/<absolute path>. Returns the ones that could not be saved."""
     failed = []
     for path in files:
-        dst = store_dir + path
+        dst = system.below(store_dir, path)
         try:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             info = os.lstat(path)
@@ -109,7 +110,7 @@ def _committed(target):
         return set()
     names = zlist(git(top, "ls-files", "-z", "--", target, literal=True)[1])
     changed = {p for xy, p in status(top, [":(literal)" + target]) if xy[1] in "MTUA?"}
-    return {os.path.join(top, n) for n in names if n not in changed}
+    return {os.path.normpath(os.path.join(top, n)) for n in names if n not in changed}
 
 
 def unpushed(repo):
@@ -214,9 +215,9 @@ def protect(items, store_dir, show):
         restore = []
         for _, target, saved, _ in group:
             if os.path.isdir(target) and not os.path.islink(target):
-                restore.append("mkdir -p %s && cp -pR %s/. %s/" % (q(target), q(base + target), q(target)))
+                restore.append("mkdir -p %s && cp -pR %s/. %s/" % (q(target), q(system.below(base, target)), q(target)))
             elif target not in unsaved:
-                restore.append("cp -pR %s %s" % (q(base + target), q(target)))
+                restore.append("cp -pR %s %s" % (q(system.below(base, target)), q(target)))
         names = [show(f) for f in files]
         listed = ", ".join(names[:5]) + (" and %d more" % (len(names) - 5) if len(names) > 5 else "")
         note = "Copies are in %s. Restore with:\n  %s" % (base, "\n  ".join(restore[:20])) if restore else ""
@@ -244,7 +245,7 @@ def base_dir(data, root):
 def too_broad(root):
     home = os.path.realpath(os.path.expanduser("~"))
     root = os.path.realpath(root)
-    return home == root or home.startswith(root.rstrip(os.sep) + os.sep) or root == os.sep
+    return home == root or home.startswith(root.rstrip(os.sep) + os.sep) or root == os.path.dirname(root)
 
 
 def _load(path, default):
@@ -259,7 +260,7 @@ def _store(path, value):
     tmp = "%s.%d.tmp" % (path, os.getpid())
     with open(tmp, "wb") as f:
         marshal.dump(value, f)
-    os.replace(tmp, path)
+    system.replace(tmp, path)
 
 
 def can_clone(sample, folder):
@@ -288,13 +289,9 @@ def refresh_baseline(data, root, important):
     root, base = os.path.realpath(root), base_dir(data, root)
     os.makedirs(os.path.join(base, "files"), exist_ok=True)
     lock = open(os.path.join(base, "lock"), "w")
-    try:
-        import fcntl
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except (ImportError, OSError):
-        return
-    if hasattr(os, "nice"):
-        os.nice(10)
+    if not system.lock(lock):
+        return lock.close()
+    system.nice()
     manifest, now, left_out = _load(os.path.join(base, "manifest"), {}), {}, 0
     attic, plain, used = os.path.join(base, "old", time.strftime("%Y%m%d-%H%M%S")), False, 0
     for folder, dirs, names in os.walk(root):
@@ -355,6 +352,7 @@ def refresh_baseline(data, root, important):
             _store(os.path.join(base, "manifest"), manifest)
     _store(os.path.join(base, "manifest"), manifest)
     report(True)
+    system.unlock(lock)
 
 
 def prune(shadow):

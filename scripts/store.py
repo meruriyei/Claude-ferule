@@ -4,10 +4,7 @@ import os
 import re
 import time
 
-try:
-    import fcntl
-except ImportError:  # Windows: no lock, single writes are still atomic
-    fcntl = None
+import system
 
 RULES = ("made-up-data", "raw-data", "speaks-for-author", "uncited-source", "untraced-number", "unproven-tests",
          "lost-work", "vanished", "stand-in", "weaker-tests", "undisclosed", "skip-gates", "touches-ferule")
@@ -39,8 +36,7 @@ class Store:
     def load(self):
         state = json.loads(json.dumps(EMPTY))
         try:
-            with open(self.file("state.json"), encoding="utf-8") as f:
-                state.update(json.load(f))
+            state.update(json.loads(system.read(self.file("state.json"))))
         except FileNotFoundError:
             pass
         except ValueError:
@@ -51,16 +47,9 @@ class Store:
     def __enter__(self):
         """Exclusive read-modify-write; hooks run in parallel."""
         self.lock = open(self.file("lock"), "w")
-        deadline = time.time() + 5
-        while fcntl:
-            try:
-                fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError:
-                if time.time() > deadline:
-                    self.lock.close()
-                    raise TimeoutError("session state is locked by another process")
-                time.sleep(0.01)
+        if not system.lock(self.lock, 5):
+            self.lock.close()
+            raise TimeoutError("session state is locked by another process")
         self.state = self.load()
         return self.state
 
@@ -69,18 +58,17 @@ class Store:
             if kind is None:
                 self.write_json("state.json", self.state)
         finally:
-            self.lock.close()
+            system.unlock(self.lock)
 
     def write_json(self, name, value):
         tmp = self.file("%s.%d.tmp" % (name, os.getpid()))
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(value, f)
-        os.replace(tmp, self.file(name))
+        system.replace(tmp, self.file(name))
 
     def read_json(self, name):
         try:
-            with open(self.file(name), encoding="utf-8") as f:
-                return json.load(f)
+            return json.loads(system.read(self.file(name)))
         except (OSError, ValueError):
             return None
 

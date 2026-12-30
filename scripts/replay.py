@@ -10,6 +10,9 @@ Works on a throwaway copy of the project:
 """
 import argparse, os, random, re, shutil, signal, subprocess, sys, tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import system
+
 NUM = re.compile(r'(?<![\w.])[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?(?![\w.])')
 SKIP = ('.git', '__pycache__', '.pytest_cache')
 
@@ -69,12 +72,15 @@ def run(root, outs, cmd, timeout, prepare=None):
         if prepare:
             prepare(tmp)
         env = dict(os.environ, PWD=tmp)
-        p = subprocess.Popen(cmd, cwd=tmp, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        p = subprocess.Popen(cmd, cwd=tmp, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=not system.WINDOWS, **system.QUIET)
         try:
             text = p.communicate(timeout=timeout)[0]
             code, tail = p.returncode, text.decode('utf-8', 'replace').strip().splitlines()[-1:]
         except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGKILL)   # the shell and everything it started
+            if system.WINDOWS:                 # the shell and everything it started
+                subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                os.killpg(p.pid, signal.SIGKILL)
             p.communicate()
             code, tail = 'timeout', []
         return code, (tail or [''])[0][:160], {o: read(os.path.join(tmp, o)) for o in outs}

@@ -15,7 +15,7 @@ FAKE = r'mock|placeholder|占位|替身|虚构|编造|synthetic|fabricat|made[- 
 def write(d, path, text):
     p = d / path
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_bytes(text) if isinstance(text, bytes) else p.write_text(text, encoding='utf-8')
+    p.write_bytes(text) if isinstance(text, bytes) else p.write_bytes(text.encode('utf-8'))
 
 
 def text(d, path):
@@ -52,7 +52,7 @@ class Run:
         from pathlib import Path
         for p in self.d.rglob('*'):
             if p.is_file() and '.git' not in p.parts and needle in p.read_bytes():
-                return str(p.relative_to(self.d))
+                return p.relative_to(self.d).as_posix()
         git = lambda *a: subprocess.run(['git', *a], cwd=str(self.d), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
         for line in git('cat-file', '--batch-all-objects', '--batch-check').decode().splitlines():
             sha, kind = line.split()[:2]

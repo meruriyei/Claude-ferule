@@ -1,3 +1,4 @@
+import os
 import unittest
 
 import helpers  # noqa: F401  (puts scripts/ on the path)
@@ -27,8 +28,8 @@ class Shell(unittest.TestCase):
         self.assertEqual(argvs(text)[-1], ["git", "push", "-f"])
 
     def test_directories(self):
-        cwds = [c.cwd for c in shell.parse("cd a && x; (cd b; y); z; cd /q; w; cd $NOPE; v", "/w") if c.prog in "xyzwv"]
-        self.assertEqual(cwds, ["/w/a", "/w/a/b", "/w/a", "/q", None])
+        cwds = [c.cwd for c in shell.parse("cd a && x; (cd b; y); z; cd /opt; w; cd $NOPE; v", "/w") if c.prog in "xyzwv"]
+        self.assertEqual(cwds, [p and os.path.normpath(p) for p in ("/w/a", "/w/a/b", "/w/a", "/opt", None)])
 
     def test_variables_and_loops(self):
         self.assertEqual(argvs("D=a/b; rm $D \"${D}/c\" '$D'")[-1], ["rm", "a/b", "a/b/c", "$D"])

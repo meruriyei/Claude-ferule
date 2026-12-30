@@ -114,7 +114,7 @@ class Whip(unittest.TestCase):
         with open(os.path.join(whip.WEB, 'text.js'), encoding='utf-8') as f:
             js = f.read()
         for rule in store.RULES:
-            self.assertEqual(js.count("'%s': " % rule), 4, rule)       # name and confession, in two languages
+            self.assertEqual(js.count('"%s": ' % rule), 4, rule)       # name and confession, in two languages
 
 
 if __name__ == '__main__':

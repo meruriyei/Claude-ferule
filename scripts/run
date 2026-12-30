@@ -1,0 +1,14 @@
+#!/bin/sh
+# run NAME.py ...: starts a script of this folder with Python 3.9 or later.
+here=${0%/*} name=$1
+shift
+[ -z "$WINDIR" ] && exec python3 "$here/$name" "$@"
+# On Windows python3 is often missing, or only a pointer to the Store.
+export PYTHONUTF8=1
+found=$(cat "$CLAUDE_PLUGIN_DATA/python" 2>/dev/null)
+[ -x "$found" ] && exec "$found" "$here/$name" "$@"
+for p in python3 python py; do
+  "$p" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1 </dev/null && exec "$p" "$here/$name" "$@"
+done
+echo "ferule needs Python 3.9 or later: https://www.python.org/downloads/" >&2
+exit 1

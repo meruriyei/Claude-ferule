@@ -85,7 +85,7 @@ class SelfCheck(helpers.HookCase):
         self.hook("UserPromptSubmit", prompt="hi")
         self.whip()
         run = lambda: subprocess.run([sys.executable, os.path.join(helpers.ROOT, "scripts", "ferule.py"), "--lash", "s1"],
-                                     env=dict(os.environ, CLAUDE_PLUGIN_DATA=self.data), capture_output=True, text=True)
+                                     env=dict(os.environ, CLAUDE_PLUGIN_DATA=self.data), capture_output=True, encoding="utf-8")
         first = run()
         self.assertIn(selfcheck.MARK, first.stdout, first.stderr)
         self.assertEqual(run().stdout, "")

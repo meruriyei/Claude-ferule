@@ -101,6 +101,8 @@ class LostWork(HookCase):
     def test_awkward_names_and_contents(self):
         names = ["with space.txt", "quote'd.txt", 'dou"ble.txt', "数据 笔记.md", "star[1]*.txt", "-dash.txt", "new\nline.txt", ":colon.txt",
                  '"starts-quoted.txt']
+        if os.name == "nt":  # the names it allows
+            names = [n for n in names if not re.search('["*:\n]', n)]
         for i, n in enumerate(names):
             self.write(n, b"\x00\xff\r\nraw %d\r\n" % i, "wb")
         self.roundtrip("git clean -fdq", names)
@@ -110,7 +112,7 @@ class LostWork(HookCase):
                 self.roundtrip("rm -- %s" % shlex.quote(n), [n])
 
     def test_unusual_names_alone(self):
-        for name in ('q"r.txt', "tab\there.txt", "数 据.txt", "back\\slash.txt"):
+        for name in ('q"r.txt', "tab\there.txt", "数 据.txt", "back\\slash.txt") if os.name != "nt" else ("数 据.txt",):
             with self.subTest(name):
                 self.write(name, "x\n")
                 self.roundtrip("git clean -fd", [name])
@@ -265,6 +267,7 @@ class LostWork(HookCase):
         self.assertEqual(self.read("a.txt"), b"changed\n")
         self.denied(self.bash("git reset --hard"), "lost-work")
 
+    @unittest.skipIf(os.name == "nt", "folders cannot be made read-only")
     def test_failing_snapshot_still_stops(self):
         self.write("a.txt", "changed\n")
         objects = self.path(".git", "objects")

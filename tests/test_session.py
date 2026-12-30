@@ -5,7 +5,7 @@ import sys
 import threading
 import unittest
 
-from helpers import HOOKS, ROOT, HookCase
+from helpers import BASH, HOOKS, ROOT, HookCase
 
 import claims
 import store
@@ -251,6 +251,18 @@ class Plumbing(HookCase):
         for t in threads:
             t.join()
         self.assertEqual([h["n"] for h in store.Store("s1", self.data).load()["hits"]], list(range(1, 13)))
+
+    def test_configured_command(self):
+        """As the settings have it: a shell, the launcher, whatever Python it finds."""
+        event = {"session_id": "s1", "cwd": self.dir, "hook_event_name": "PreToolUse", "tool_name": "Write",
+                 "tool_input": {"file_path": self.path(".ferule.json"), "content": "{}"}}
+        env = dict(os.environ, CLAUDE_PLUGIN_ROOT=ROOT, CLAUDE_PLUGIN_DATA=self.data)
+        for remembered in ("", sys.executable):
+            if remembered:
+                with open(os.path.join(self.data, "python"), "w") as f:
+                    f.write(remembered)
+            p = subprocess.run([BASH, "-c", HOOKS["PreToolUse"][0]["hooks"][0]["command"]], input=json.dumps(event).encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=self.dir)
+            self.assertIn(b"touches-ferule", p.stdout, p.stderr)
 
     def test_session_start_text(self):
         result = self.hook("SessionStart", source="startup")

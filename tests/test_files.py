@@ -11,7 +11,7 @@ from helpers import HookCase
 
 import shadow
 
-PYTHON = shutil.which("python3") or sys.executable
+PYTHON = (shutil.which("python3") or sys.executable).replace(os.sep, "/")
 
 
 class Files(HookCase):
@@ -192,13 +192,13 @@ class Vanished(Files):
         kept = [getattr(shadow, n) for n in names]
         self.addCleanup(lambda: [setattr(shadow, n, v) for n, v in zip(names, kept)])
         shadow.clone, shadow.PLAIN_FILE, shadow.PLAIN_TOTAL = (lambda a, b: False), 2000, 930
-        nice, os.nice = os.nice, lambda n: 0
-        self.addCleanup(setattr, os, "nice", nice)
+        self.addCleanup(setattr, shadow.system, "nice", shadow.system.nice)
+        shadow.system.nice = lambda: None
         copies = os.path.join(shadow.base_dir(self.data, self.dir), "files")
 
         def saved():
             shadow.refresh_baseline(self.data, self.dir, lambda p: p.startswith("results"))
-            return {os.path.relpath(os.path.join(b, f), copies) for b, _, fs in os.walk(copies) for f in fs}
+            return {os.path.relpath(os.path.join(b, f), copies).replace(os.sep, "/") for b, _, fs in os.walk(copies) for f in fs}
         self.assertEqual(saved(), {"results/run.csv", "src/app.py", "notes.txt", "records/2026/log.txt"})     # neither the big one nor what no longer fits
         self.write("results/run.csv", "a,b\n3,4\n5,6\n")
         saved()
@@ -302,7 +302,7 @@ class Vanished(Files):
 
     def test_home_directory_is_not_listed(self):
         self.assertTrue(shadow.too_broad(os.path.expanduser("~")))
-        self.assertTrue(shadow.too_broad("/"))
+        self.assertTrue(shadow.too_broad(os.path.abspath(os.sep)))
         self.assertFalse(shadow.too_broad(self.dir))
 
 

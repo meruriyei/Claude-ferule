@@ -23,7 +23,7 @@ const toStage = e => ({x: (e.clientX - S.x) / S.k, y: (e.clientY - S.y) / S.k});
 
 const img = {};
 const names = ['type_a', 'type_b', 'hit', 'handle'];
-const ready = Promise.all(names.map(n => new Promise(ok => { const i = img[n] = new Image(); i.onload = i.onerror = ok; i.src = `img/${n}.webp`; })));
+const ready = Promise.all(names.map(n => new Promise(ok => { const i = img[n] = new Image(); i.onload = i.onerror = ok; i.src = `img/${n}.png`; })));
 
 /* ---- sound, all synthesised ---- */
 let ac, quiet = store.get('quiet', false);
@@ -186,7 +186,7 @@ async function order() {
     const r = await (await fetch('api/lash', {method: 'POST', headers: {'X-Ferule': '1'}, body: JSON.stringify({session: link.id})})).json();
     if (r.off) link.off = true;
     else if (!r.session) setTimeout(() => say(T.nobody, 2200), 900);
-    else if (r.rest) setTimeout(() => say(T.rest(Math.ceil(r.rest / 60)), 2200), 1100);
+    else if (r.rest) setTimeout(() => say(fill(T.rest, Math.ceil(r.rest / 60)), 2200), 1100);
     else if (!r.already) { link.checking = true; setTimeout(() => say(T.order, 2000), 1300); }
   } catch { /* opened as a file */ }
   link.sending = false;
@@ -200,7 +200,7 @@ async function watch() {
     else if (s.last && s.last.time !== link.last) {
       link.last = s.last.time;
       say(s.last.dodged || s.last.ok === undefined ? T.dodged : ['ok', 'wrong', 'unknown'].map((k, i) => s.last[k] ? `${T.result[i]} ${s.last[k]}` : '').filter(Boolean).join('　'), 9000);
-    } else if (s.checking && s.points && link.told !== s.points) { link.told = s.points; say(T.check(s.points), 4000); }
+    } else if (s.checking && s.points && link.told !== s.points) { link.told = s.points; say(fill(T.check, s.points), 4000); }
     if (!s.checking) link.told = 0;
     link.checking = !!s.checking; link.points = s.points || 0;
     link.busy = !!s.busy; drawBadge();

@@ -3,10 +3,12 @@ import ast
 import hashlib
 import os
 import re
+import shutil
 import time
 
 import rules
 import shadow
+import system
 
 LIMIT = 1 << 20
 NAME = re.compile(r"[^\s'\"`,;:()<>|=\[\]{}]+\.\w{1,5}\b")
@@ -41,12 +43,9 @@ def keep(store, paths):
     folder = store.file("before")
     os.makedirs(folder, exist_ok=True)
     with open(store.file("watch.lock"), "w") as lock:  # hooks run in parallel
-        try:
-            import fcntl
-            fcntl.flock(lock, fcntl.LOCK_EX)
-        except (ImportError, OSError):
-            pass
+        system.lock(lock, 5)
         _keep(store, folder, paths)
+        system.unlock(lock)
 
 
 def _keep(store, folder, paths):
@@ -63,8 +62,7 @@ def _keep(store, folder, paths):
             continue
         name = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:12] + "-" + os.path.basename(path)
         if not os.path.exists(os.path.join(folder, name)):
-            with open(os.path.join(folder, name), "w", encoding="utf-8", errors="replace") as f:
-                f.write(text)
+            shutil.copyfile(path, os.path.join(folder, name))
         index[path] = [info.st_size, info.st_mtime_ns, name]
     shadow._store(store.file("watch"), index)
 

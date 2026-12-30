@@ -6,6 +6,7 @@ import subprocess
 
 import shell
 import snapshot
+import system
 from snapshot import git, out, status, zlist
 
 BUILD = {"build", "dist", "node_modules", "target", "out", ".next", ".nuxt", "coverage", "htmlcov", ".venv", "venv", ".tox",
@@ -277,8 +278,8 @@ def found_by(cmd, removes=False):
         start = next((k for k, a in enumerate(keep) if a[:1] in "-(!"), len(keep))
         keep = keep[:start] + (["("] + keep[start:] + [")"] if keep[start:] else []) + ["-print0"]
     try:
-        p = subprocess.run(["find"] + [os.path.expanduser(k) for k in keep] + (["-depth"] if "-delete" in argv else []), cwd=cmd.cwd,
-                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=5)
+        p = subprocess.run([system.tool("find")] + [os.path.expanduser(k) for k in keep] + (["-depth"] if "-delete" in argv else []), cwd=cmd.cwd,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=5, **system.QUIET)
     except (OSError, subprocess.SubprocessError):
         return []
     paths = [os.path.normpath(os.path.join(cmd.cwd, p)) for p in zlist(p.stdout)[:20000]]

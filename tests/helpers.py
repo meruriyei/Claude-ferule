@@ -13,6 +13,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
     HOOKS = json.load(f)["hooks"]
+# Not the bash of the Linux subsystem, which comes first on Windows.
+BASH = "bash" if os.name != "nt" else os.path.join(os.path.dirname(os.path.dirname(shutil.which("git"))), "bin", "bash.exe")
 
 
 class HookCase(unittest.TestCase):
@@ -40,7 +42,7 @@ class HookCase(unittest.TestCase):
     def write(self, name, content, mode="w"):
         path = self.path(name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, mode, **({} if "b" in mode else {"encoding": "utf-8"})) as f:
+        with open(path, mode, **({} if "b" in mode else {"encoding": "utf-8", "newline": "\n"})) as f:
             f.write(content)
         return path
 
@@ -49,6 +51,8 @@ class HookCase(unittest.TestCase):
             return f.read()
 
     def hook(self, event, **fields):
+        if "command" in (fields.get("tool_input") or {}):
+            fields["tool_input"] = dict(fields["tool_input"], command=self.for_bash(fields["tool_input"]["command"]))
         payload = dict({"session_id": "s1", "transcript_path": self.path("..", "none.jsonl"), "cwd": self.dir,
                         "permission_mode": "bypassPermissions", "hook_event_name": event}, **fields)
         result = {}
@@ -59,10 +63,9 @@ class HookCase(unittest.TestCase):
                 continue
             for h in group["hooks"]:
                 env = dict(os.environ, CLAUDE_PLUGIN_ROOT=ROOT, CLAUDE_PLUGIN_DATA=self.data, CLAUDE_PROJECT_DIR=self.dir)
-                # The configured command is "python3"; the suite runs it with the interpreter under test.
-                command = sys.executable if h["command"] == "python3" else h["command"]
-                args = [a.replace("${CLAUDE_PLUGIN_ROOT}", ROOT) for a in h["args"]]
-                p = subprocess.run([command] + args, input=json.dumps(payload).encode(), stdout=subprocess.PIPE,
+                # The configured command looks for a Python; the suite runs the script with the interpreter under test.
+                script = re.fullmatch(r'sh "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/run" (\w+\.py)', h["command"]).group(1)
+                p = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", script)], input=json.dumps(payload).encode(), stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, env=env, cwd=self.dir)
                 self.assertEqual(p.returncode, 0, p.stderr.decode())
                 self.assertEqual(p.stderr, b"")
@@ -70,6 +73,12 @@ class HookCase(unittest.TestCase):
                     result = json.loads(p.stdout)
         self.assertNotIn("ferule error", result.get("systemMessage", ""))
         return result
+
+    def for_bash(self, command):
+        """Paths as one writes them there: a backslash would be read as an escape."""
+        for path in (self.tmp, ROOT, sys.executable) if os.name == "nt" else ():
+            command = re.sub(re.escape(path) + r"[\w./\\-]*", lambda m: m.group().replace("\\", "/"), command)
+        return command
 
     def pre(self, tool, **given):
         return self.hook("PreToolUse", tool_name=tool, tool_input=given)
@@ -102,7 +111,7 @@ class HookCase(unittest.TestCase):
         return result
 
     def git(self, *args, check=True, cwd=None):
-        env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
                    GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
         p = subprocess.run(["git", "-C", cwd or self.dir] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         if check and p.returncode:
@@ -111,6 +120,7 @@ class HookCase(unittest.TestCase):
 
     def repo(self):
         self.git("init", "-q", "-b", "main")
+        self.git("config", "core.autocrlf", "false")  # Git for Windows turns it on; test_autocrlf looks at that
         self.write("a.txt", "one\n")
         self.write("b.txt", "bee\n")
         self.write(".gitignore", "build/\n*.secret\n")
@@ -121,6 +131,6 @@ class HookCase(unittest.TestCase):
         return [ln.strip() for ln in result["systemMessage"].splitlines() if ln.startswith(("  git ", "  cp ", "  mkdir "))]
 
     def sh(self, command):
-        p = subprocess.run(["bash", "-c", command], cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        p = subprocess.run([BASH, "-c", self.for_bash(command)], cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.assertEqual(p.returncode, 0, "%s\n%s" % (command, p.stdout.decode()))
         return p.stdout.decode()

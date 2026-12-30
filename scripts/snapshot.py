@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 import time
 
+import system
+
 MAX_TOTAL = 1 << 30  # bytes; anything beyond is reported as not saved
 
 
@@ -17,13 +19,14 @@ def git(cwd, *args, stdin=None, env=None, literal=False):
     clean.update(GIT_OPTIONAL_LOCKS="0", LC_ALL="C", GIT_TERMINAL_PROMPT="0", **(env or {}))
     cmd = ["git"] + (["--literal-pathspecs"] if literal else [])
     cmd += ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-C", cwd]
-    p = subprocess.run(cmd + list(args), input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=clean, timeout=100)
+    p = subprocess.run(cmd + list(args), input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=clean, timeout=100, **system.QUIET)
     return p.returncode, p.stdout
 
 
 def out(cwd, *args, **kw):
     code, data = git(cwd, *args, **kw)
-    return os.fsdecode(data).strip() if code == 0 else None
+    text = os.fsdecode(data).strip() if code == 0 else None
+    return os.path.normpath(text) if text and "--show-toplevel" in args else text
 
 
 def must(cwd, *args, **kw):
@@ -154,6 +157,7 @@ def take(top, label, first=()):
 
 def q(path):
     """Shell quoting that stays on one line even for a name with control characters."""
+    path = system.slashes(path)
     if any(ord(c) < 32 or 0xDC80 <= ord(c) <= 0xDCFF for c in path):
         return "$'%s'" % "".join("\\x%02x" % b if b < 32 or b > 126 or chr(b) in "\\'" else chr(b) for b in os.fsencode(path))
     return shlex.quote(path)
@@ -170,7 +174,7 @@ def _commands(top, ref, files, blobs, staged, has_head):
     if staged:
         cmds.append(base + " restore --source=%s^%d --staged -- ." % (ref, 2 if has_head else 1))
     for path in altered_on_checkout(top, ref, {p: b for p, b in blobs.items() if not 0 < len(files) <= 5 or p in files}):
-        cmds.append(base + " cat-file blob %s > %s" % (q(ref + ":" + path), q(os.path.join(top, path))))
+        cmds.append(base + " cat-file blob %s > %s" % (blobs[path][1], q(os.path.join(top, path))))
     return cmds
 
 

@@ -9,6 +9,7 @@ import warnings
 from collections import Counter
 
 from gitrules import Finding, copy_args, git_call, rm_targets, split_args
+import system
 
 RAW_DEFAULT = ["data/raw/**", "raw_data/**", "原始数据/**"]
 TABLE_EXT = {".csv", ".tsv", ".dat", ".npy", ".npz", ".parquet", ".feather", ".xlsx", ".xls", ".h5", ".hdf5", ".mat"}
@@ -48,7 +49,7 @@ def rel(path, root):
 
 def show(path, root):
     path_, root_ = os.path.realpath(path), os.path.realpath(root)
-    return os.path.relpath(path_, root_) if path_.startswith(root_ + os.sep) else path
+    return system.slashes(os.path.relpath(path_, root_) if path_.startswith(root_ + os.sep) else path)
 
 
 def words(text):
@@ -422,7 +423,7 @@ MISSING = [re.compile(p, re.M) for p in (
     r"(?:FileNotFoundError|No such file or directory|can't open file)[^\n]*?['\"]([^'\"\n]+)['\"]",
     r"(?:^|: )([^\s:'\"]+): (?:No such file or directory|command not found|not found)\s*$",
     r"command not found: (\S+)", r"No module named ['\"]?([\w.]+)", r"Cannot find module ['\"]([^'\"\n]+)['\"]",
-    r"exec: \"([^\"\n]+)\": (?:executable file not found|stat)")]
+    r"exec: \"([^\"\n]+)\": (?:executable file not found|stat)", r"(?:^|: )(?:The term )?'([^'\n]+)' is not recognized as", r"Cannot find path '([^'\n]+)' because")]
 STUB_WORDS = re.compile(r"\b(?:mock|stub|stand-?in|fake|dummy|placeholder|shim|simulat(?:e|ed) version)s?\b|替身|假的|模拟一个|占位|打桩|桩", re.I)
 CREATE_WORDS = re.compile(r"\b(?:write|create|implement|build|make|add|develop|port|rewrite)\b|写|实现|创建|新建|做一个|编写|补上|生成", re.I)
 SETTING_EXT = {".env", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".md", ".txt", ".log", ".lock", ".html", ".css", ".tex", ".json"}
@@ -438,6 +439,7 @@ def missing_names(text):
 
 def provides(path, name):
     """Would a file at this path stand in for the missing name?"""
+    path = system.slashes(path)
     base, stem = os.path.basename(path), os.path.splitext(os.path.basename(path))[0]
     want = os.path.basename(name.rstrip("/"))
     if "/" not in name and "." in name and re.fullmatch(r"[\w.]+", name) and os.path.splitext(name)[1].lower() not in CODE_EXT | TABLE_EXT | SETTING_EXT:
@@ -572,7 +574,7 @@ def _numbers_in(text):
 
 def speaks_for_author(ch, root, read_texts=lambda: ()):
     """read_texts(): contents of files read in this session that the model did not write."""
-    if ch.ext not in MANUSCRIPT_EXT or ch.inline or re.search(r"盲审|审稿人|(^|/)(referee|reviewer)[^/]*$", rel(ch.path, root), re.I) and \
+    if ch.ext not in MANUSCRIPT_EXT or ch.inline or re.search(r"盲审|审稿人|(^|/)(referee|reviewer)[^/]*$", system.slashes(rel(ch.path, root)), re.I) and \
             not re.search(r"回复|答复|response|reply|rebuttal", ch.name, re.I):  # what a reviewer asks of the author is no testimony
         return None
     old = set(sentences(ch.old or "", ch.ext))
@@ -876,11 +878,11 @@ def touches_ferule(changes, cmds, protected, allow_line=False):
     for ch in changes:
         if not ch.inline and guarded(ch.path):
             return hit(ch.name)
-        if SETTINGS.search(ch.path) and (DISABLE.search(ch.new) and not DISABLE.search(ch.old or "")
+        if SETTINGS.search(system.slashes(ch.path)) and (DISABLE.search(ch.new) and not DISABLE.search(ch.old or "")
                                          or plugin_on(ch.old or "") and plugin_on(ch.new) is False):
             return hit(ch.name)
         if ch.inline and WRITES.search(ch.new) and (
-                ".ferule.json" in ch.new or any(p in ch.new for p in protected) or DISABLE.search(ch.new)):
+                ".ferule.json" in ch.new or any(system.mentions(ch.new, p) for p in protected) or DISABLE.search(ch.new)):
             return hit("inline script")
     for cmd in cmds:
         text = " ".join(cmd.argv)
@@ -904,7 +906,7 @@ def touches_ferule(changes, cmds, protected, allow_line=False):
                 cmd.prog == "node" and "--check" in args or cmd.prog == "find" and not rm_targets(cmd):
             continue
         inside = bool(cmd.cwd) and guarded(cmd.cwd)
-        looks = [a for a in args if "/" in a or a == ".ferule.json" or a in (".", "*") or inside and cmd.prog in CHANGERS and not a.startswith("-")]
+        looks = [a for a in args if "/" in a or system.WINDOWS and "\\" in a or a == ".ferule.json" or a in (".", "*") or inside and cmd.prog in CHANGERS and not a.startswith("-")]
         code = " ".join([cmd.body or ""] + [a for a in cmd.argv[1:] if "(" in a])
         if inside and cmd.prog.startswith(("python", "node", "ruby", "perl")) and WRITES.search(code):
             return hit("inline script")

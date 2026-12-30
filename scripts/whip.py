@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 import selfcheck
 import store
+import system
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web')
 
@@ -18,8 +19,7 @@ def data_dirs():
 
 def load(path):
     try:
-        with open(path, encoding='utf-8') as f:
-            return json.load(f)
+        return json.loads(system.read(path))
     except (OSError, ValueError):
         return None
 
@@ -30,16 +30,6 @@ def states(name='state.json'):
             state = load(path)
             if isinstance(state, dict):
                 yield os.path.basename(os.path.dirname(path)), os.path.dirname(path), state
-
-
-def alive(pid):
-    try:
-        os.kill(pid, 0)
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
 
 
 def title(path):
@@ -57,7 +47,7 @@ def sessions():
     """Sessions that are open now, the one to whip first: at work before idle, then the latest."""
     found = []
     for sid, folder, now in states('live.json'):
-        if now.get('state') not in ('busy', 'idle') or not (alive(now['pid']) if now.get('pid') else time.time() - now.get('at', 0) < 7200):
+        if now.get('state') not in ('busy', 'idle') or not (system.alive(now['pid']) if now.get('pid') else time.time() - now.get('at', 0) < 7200):
             continue
         state = load(os.path.join(folder, 'state.json')) or {}
         owed, last = state.get('check'), (state.get('checks') or [None])[-1]

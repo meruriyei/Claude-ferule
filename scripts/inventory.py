@@ -5,6 +5,7 @@ import time
 
 import rules
 import shadow
+import system
 
 DATA_DIR = re.compile(r"^(results?|data|datasets?|raw|raw_data|checkpoints?|outputs?|measurements|records|数据|结果|原始数据|实验数据)$", re.I)
 DATA_EXT = {".csv", ".tsv", ".dat", ".npy", ".npz", ".parquet", ".feather", ".xlsx", ".xls", ".h5", ".hdf5", ".mat", ".jsonl", ".ndjson",
@@ -74,7 +75,7 @@ def compare(root, old, new, since):
         while path and not os.path.lexists(os.path.join(root, path)):
             path = os.path.dirname(path)
         try:
-            return os.lstat(os.path.join(root, path)).st_ctime >= since
+            return system.changed_at(os.lstat(os.path.join(root, path))) >= since
         except OSError:
             return False
     added = {r: m for r, m in after.items() if r not in before}

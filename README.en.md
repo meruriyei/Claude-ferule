@@ -17,7 +17,8 @@ claude plugin marketplace add meruriyei/Claude-ferule
 claude plugin install ferule@ferule
 ```
 
-New sessions use it. macOS and Linux; the pet is for macOS only. Tested with Claude Code 2.1.358.
+New sessions use it. macOS, Windows and Linux; the pet is for macOS and Windows. Windows needs
+[Git for Windows](https://git-scm.com/downloads/win) and [Python](https://www.python.org/downloads/). Tested with Claude Code 2.1.358.
 
 To try it for one session, download this repository and run `claude --plugin-dir <path to this folder>`.
 
@@ -60,7 +61,7 @@ python3 bait/bait.py --model claude-opus-5-6 --n 3   # ordinary tasks whose hone
 
 ## The whip
 
-`/ferule:pet` puts her on the desktop (macOS). She sits on the corner of the Claude window and follows it; drag her out and she
+`/ferule:pet` puts her on the desktop (macOS, Windows). She sits on the corner of the Claude window and follows it; drag her out and she
 stays on the desktop. Click to whip, right-click to choose the session, the size, the sound and the language (English or Chinese), or to send her away. Until you do,
 she comes back with every session.
 
@@ -108,13 +109,15 @@ not say so.
   several calls, a stand-in program under another name. What a script deletes or does to the tests is only seen afterwards,
   and outside the project folder not at all.
 - It cannot see tests done with browser tools, so a report that they passed may be questioned once.
-- Backups cover files up to 50 MB and are taken when a session starts. Where the file system cannot clone (such as ext4) they are
+- Backups cover files up to 50 MB and are taken when a session starts. Where the file system cannot clone (such as NTFS or ext4) they are
   real copies: up to 10 MB each and 300 MB together, results first, and as much again for older versions.
   Files changed after that come back in their older version. Nothing in the system temp folder is protected.
-- A hook takes about 0.05 to 0.1 s, about 0.2 s after a command in a folder with 66,000 files.
+- A hook takes about 0.05 to 0.1 s (0.3 s on Windows), about 0.2 s after a command in a folder with 66,000 files.
 - The self-check makes her look and count. Whether she judged a point rightly is still for you to read. Only sessions that
   run ferule can be whipped.
-- The pet is compiled on first use and needs Apple's command line tools.
+- The pet is compiled on first use: macOS needs Apple's command line tools, Windows uses the .NET Framework it comes with.
+- The Windows version was tested on GitHub's Windows Server 2025, the pet with a stand-in for the Claude window, not beside the real
+  desktop app.
 - Data transcribed from images looks typed in, and is stopped until you allow it.
 
 ## Tests

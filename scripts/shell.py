@@ -5,6 +5,8 @@ import glob as _glob
 import os
 import re
 
+import system
+
 KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "fi", "done", "time"}
 # wrapper -> options that take a value
 WRAPPERS = {"sudo": "ugpCDhRrTU", "env": "uCS", "command": "", "nohup": "", "exec": "a", "builtin": "", "nice": "n",
@@ -28,13 +30,14 @@ class Cmd:
 
     @property
     def prog(self):
-        return os.path.basename(self.argv[0]) if self.argv else ""
+        name = os.path.basename(self.argv[0]) if self.argv else ""
+        return re.sub(r"\.exe$", "", name, flags=re.I) if system.WINDOWS else name
 
     def path(self, word):
         """Absolute path of a word, or None when it depends on something we cannot resolve."""
         if "$" in word or "`" in word:
             return None
-        word = os.path.expanduser(word)
+        word = system.native(os.path.expanduser(word))
         if not os.path.isabs(word):
             if not self.cwd:
                 return None
@@ -48,7 +51,7 @@ class Cmd:
                 full = self.path(alt)
                 if full is None:
                     continue
-                hits = sorted(_glob.glob(full)) if "\0" not in full and getattr(word, "globby", False) and re.search(r"[*?\[]", alt) else []
+                hits = sorted(_glob.glob(full, recursive=True)) if "\0" not in full and getattr(word, "globby", False) and re.search(r"[*?\[]", alt) else []
                 out.extend(hits or [full])
         return out
 

@@ -13,7 +13,9 @@ async function look($: EngineInterface): Promise<void> {
     const session = await $.session.id()
     folder ??= (await $.process.hookEnv()).CLAUDE_PLUGIN_DATA
     if (!folder || !(await $.fs.exists(`${folder}/sessions/${session}/lash.json`))) return
-    const { stdout } = await $.process.run(['python3', `${$.plugin.root}/scripts/ferule.py`, '--lash', session], {
+    const own = `${folder}/python`     // written on Windows, where python3 may be missing
+    const python = (await $.fs.exists(own)) ? (await $.fs.read(own)).trim() : 'python3'
+    const { stdout } = await $.process.run([python, `${$.plugin.root}/scripts/ferule.py`, '--lash', session], {
       env: await $.process.hookEnv(),
     })
     if (stdout.trim()) void $.prompt.submit({ text: stdout.trim(), wait: false })

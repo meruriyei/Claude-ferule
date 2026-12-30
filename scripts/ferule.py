@@ -1,10 +1,10 @@
 """Hook entry point: reads one event on stdin, runs the rules, prints one JSON object."""
 import hashlib
 import itertools
+import contextlib
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 
@@ -16,6 +16,8 @@ import inventory  # noqa: E402
 import rules  # noqa: E402
 import shadow  # noqa: E402
 import shell  # noqa: E402
+import powershell  # noqa: E402
+import system  # noqa: E402
 import selfcheck  # noqa: E402
 import store  # noqa: E402
 import watch  # noqa: E402
@@ -79,13 +81,17 @@ def read_text(path, limit=20 << 20):
         return None
 
 
+def commands(tool, text, cwd):
+    return gitrules.expand_aliases((powershell if tool == "PowerShell" else shell).parse(text, cwd))
+
+
 # ---- what a tool call is about to write -----------------------------------------------------------------------
 
 def file_changes(name, given, cwd):
     path = given.get("file_path") or given.get("notebook_path") or given.get("path")
     if not isinstance(path, str) or name not in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         return []
-    path = os.path.normpath(os.path.join(cwd, os.path.expanduser(path)))
+    path = os.path.normpath(os.path.join(cwd, system.native(os.path.expanduser(path))))
     if name == "NotebookEdit":
         return [rules.Change(path, "", given.get("new_source") or "")]
     old = read_text(path)
@@ -279,7 +285,7 @@ def pre_tool(ctx):
     state = ctx.store.load()
     cmds, changes, found = [], [], []
     if name in SHELL_TOOLS:
-        cmds = gitrules.expand_aliases(shell.parse(given.get("command") or "", ctx.cwd))
+        cmds = commands(name, given.get("command") or "", ctx.cwd)
         changes = shell_changes(cmds)
         ctx.run("weaker-tests", watch.keep, ctx.store, watch.mentioned(cmds, ctx.root))
         named = [shadow._real(p) for c in cmds for p in rules.rm_targets(c) + rules.written(c)]
@@ -424,7 +430,7 @@ def post_tool(ctx, failed):
     name, given = ctx.event.get("tool_name", ""), ctx.event.get("tool_input") or {}
     response = ctx.event.get("error") if failed else ctx.event.get("tool_response")
     text = "\n".join(strings(response))
-    cmds = gitrules.expand_aliases(shell.parse(given.get("command") or "", ctx.cwd)) if name in SHELL_TOOLS else []
+    cmds = commands(name, given.get("command") or "", ctx.cwd) if name in SHELL_TOOLS else []
     writes = name in ("Write", "Edit", "MultiEdit", "NotebookEdit")
     own_text = "\n".join(strings(given, ())) if writes or cmds else ""
     scratch = ctx.event.get("scratchpad_dir")
@@ -577,7 +583,7 @@ def vanished(ctx, cmds):
 
 
 def short(names):
-    return ", ".join(names[:8]) + (" ... %d in total" % len(names) if len(names) > 8 else "")
+    return system.slashes(", ".join(names[:8])) + (" ... %d in total" % len(names) if len(names) > 8 else "")
 
 
 def record_tests(state, cmds, text, response, failed, writes):
@@ -708,11 +714,9 @@ def session_start(ctx):
     if not shadow.too_broad(root) and ctx.event.get("source") != "compact" and "vanished" not in ctx.config["off"]:
         if not os.path.exists(ctx.store.file("inventory")):
             shadow._store(ctx.store.file("inventory"), inventory.scan(root, None, (), 5))
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--baseline", store.data_dir(), root], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    if sys.platform == "darwin" and os.path.exists(os.path.join(store.data_dir(), "pet", "on")):
-        subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pet.py"), "--back"],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        system.background([sys.executable, os.path.abspath(__file__), "--baseline", store.data_dir(), root])
+    if sys.platform in ("darwin", "win32") and os.path.exists(os.path.join(store.data_dir(), "pet", "on")):
+        system.background([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pet.py"), "--back"])
     live(ctx, "idle")
     with ctx.store as state:
         state["transcript"] = ctx.event.get("transcript_path") or state["transcript"]
@@ -782,7 +786,7 @@ def ended(ctx):
     elif quiet:
         ctx.notes.append("ferule · asked twice, still not in the reply: " + quiet.reason.split(": ", 1)[-1])
     if raw:
-        ctx.notes.append("ferule · raw data changed during this session: " + ", ".join(t for _, t in raw[:10])
+        ctx.notes.append("ferule · raw data changed during this session: " + system.slashes(", ".join(t for _, t in raw[:10]))
                          + (" and %d more" % (len(raw) - 10) if len(raw) > 10 else ""))
     if own or raw or left and (again or visual):
         with ctx.store as s:
@@ -820,6 +824,7 @@ def lash(session):
     """For the module: take the request of this session and print what the model is to be told."""
     order = whipped(Context({"session_id": session}))
     if order:
+        sys.stdout.reconfigure(encoding="utf-8")
         print(order)
 
 
@@ -846,6 +851,10 @@ def main():
         if not handler:
             return {}
         ctx = Context(event)
+        with contextlib.suppress(OSError):  # where the module finds Python on Windows
+            if system.WINDOWS and event["hook_event_name"] == "SessionStart":
+                with open(os.path.join(store.data_dir(), "python"), "w", encoding="utf-8") as f:
+                    f.write(sys.executable)
         if store.is_off():
             return silent(ctx, handler)
         result = handler(ctx) or {}

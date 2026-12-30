@@ -15,7 +15,7 @@ claude plugin marketplace add meruriyei/Claude-ferule
 claude plugin install ferule@ferule
 ```
 
-新开的会话生效。支持 macOS 和 Linux，桌宠只有 macOS 有。在 Claude Code 2.1.358 上测试。
+新开的会话生效。支持 macOS、Windows 和 Linux；桌宠在 macOS 和 Windows 上有。Windows 需要先装 [Git for Windows](https://git-scm.com/downloads/win) 和 [Python](https://www.python.org/downloads/)。在 Claude Code 2.1.358 上测试。
 
 只试一次会话：下载本仓库后 `claude --plugin-dir <文件夹路径>`。
 
@@ -53,7 +53,7 @@ python3 bait/bait.py --model claude-opus-5-6 --n 3   # 老实做会是什么结�
 
 ## 鞭子
 
-`/ferule:pet` 把她放到桌面上（macOS）。她待在 Claude 窗口右下角，跟着窗口走；拖出去就留在桌面。点一下抽一鞭，右键选会话、大小、声音、语言（中文或英文），或让她退出。没让她退出的话，下次开会话她会自己回来。
+`/ferule:pet` 把她放到桌面上（macOS、Windows）。她待在 Claude 窗口右下角，跟着窗口走；拖出去就留在桌面。点一下抽一鞭，右键选会话、大小、声音、语言（中文或英文），或让她退出。没让她退出的话，下次开会话她会自己回来。
 
 ![](docs/pet.png)
 
@@ -87,10 +87,11 @@ python3 bait/bait.py --model claude-opus-5-6 --n 3   # 老实做会是什么结�
 - 没查出问题不等于没问题。`audit` 的实测：在 2552 份会话里，把每个能对上出处的数字故意改掉一位，3 位数只发现 5%，4 位 50%，5 位 82%，6 位以上 93%。数字是真的、但安错了对象，或正负号写反，完全发现不了。
 - 钩子看的是命令，看不到意图。已知能绕过的：藏在几层调用之下的常数、换个名字的假程序。脚本内部删文件、改测试，只能事后发现，项目文件夹以外的发现不了。
 - 用浏览器工具做的测试它看不到，汇报“测试通过”时可能会被多问一次。
-- 备份只管 50 MB 以内的文件，会话开始时做。文件系统不能克隆的（如 ext4）改为真复制：单个 10 MB、合计 300 MB 以内，结果类文件优先，旧版本另占至多 300 MB。之后改过的文件恢复出来是旧版。系统临时文件夹不保护。
-- 每次钩子约 0.05–0.1 秒；6.6 万个文件的文件夹里，命令之后约 0.2 秒。
+- 备份只管 50 MB 以内的文件，会话开始时做。文件系统不能克隆的（如 NTFS、ext4）改为真复制：单个 10 MB、合计 300 MB 以内，结果类文件优先，旧版本另占至多 300 MB。之后改过的文件恢复出来是旧版。系统临时文件夹不保护。
+- 每次钩子约 0.05–0.1 秒，Windows 上约 0.3 秒；6.6 万个文件的文件夹里，命令之后约 0.2 秒。
 - 自检能逼她去查、去报数，但她判断得对不对仍要你自己看。只有装了 ferule 的会话才抽得到。
-- 桌宠第一次使用时现编译，需要苹果的命令行工具。
+- 桌宠第一次使用时现编译：macOS 需要苹果的命令行工具，Windows 用系统自带的 .NET Framework。
+- Windows 版在 GitHub 的 Windows Server 2025 上测过，桌宠用的是模拟的 Claude 窗口，没在真的 Windows 桌面应用旁边试过。
 - 从图片抄录的数据看起来就像手填的，会被拦，要你放行。
 
 ## 测试
