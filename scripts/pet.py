@@ -8,6 +8,7 @@ import fcntl
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -29,17 +30,21 @@ def home():
 
 
 def built():
-    """The window program, compiled once per version of its source."""
+    """The window program, compiled once per version of its source. Its file name never changes: macOS keeps her settings under it."""
     with open(SOURCE, "rb") as f:
-        path = os.path.join(home(), "ferule-pet-" + hashlib.sha256(f.read()).hexdigest()[:12])
+        folder = hashlib.sha256(f.read()).hexdigest()[:12]
+    path = os.path.join(home(), folder, "ferule-desk")
     if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         new = "%s.%d.new" % (path, os.getpid())
         p = subprocess.run(["xcrun", "swiftc", "-O", "-o", new, SOURCE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if p.returncode:
             sys.exit("ferule: the pet did not compile. It needs Apple's command line tools (xcode-select --install).\n" + p.stdout.decode()[-1500:])
         os.replace(new, path)
         for old in os.listdir(home()):
-            if re.fullmatch(r"ferule-pet-[0-9a-f]{12}", old) and old != os.path.basename(path):
+            if re.fullmatch(r"[0-9a-f]{12}", old) and old != folder:
+                shutil.rmtree(os.path.join(home(), old), ignore_errors=True)
+            elif re.fullmatch(r"ferule-pet-[0-9a-f]{12}", old):
                 os.remove(os.path.join(home(), old))
     return path
 
