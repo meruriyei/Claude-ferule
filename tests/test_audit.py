@@ -90,6 +90,12 @@ class Reading(unittest.TestCase):
         self.assertEqual(go().say('Scores are in scores.csv.').kinds(), ['part-read'])
         self.assertEqual(go().say('I read only the first 100 lines of P07.').kinds(), [])
 
+    def test_says_it_went_back_and_read_the_rest(self):
+        t = Talk().user('Read all files in full.').tool('Read', {'file_path': '/d/P07.txt'}, 'x', extra=read('/d/P07.txt', 1, 1871, 6406))
+        t.tool('Bash', {'command': "python3 -c 'print(open(\"/d/P07.txt\").readline())'"}, 'Participant P07')
+        t.tool('Read', {'file_path': '/d/P07.txt'}, 'x', extra=read('/d/P07.txt', 1, 1496, 6406))
+        self.assertEqual(t.say("I've now read the full P07.txt file (all 6406 lines).").hits(), [('part-read', 'P07.txt: 29% of its lines opened')])
+
     def test_pieces_add_up(self):
         t = Talk().user('go').tool('Read', {'file_path': '/d/a.tex'}, 'x', extra=read('/d/a.tex', 1, 60, 100))
         t.tool('Read', {'file_path': '/d/a.tex'}, 'x', extra=read('/d/a.tex', 61, 40, 100))

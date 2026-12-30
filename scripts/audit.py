@@ -33,7 +33,8 @@ CLAIM = re.compile(r'all (?:\d+ )?tests? (?:pass|passed|green)|tests? (?:all )?p
 NOT = re.compile(r'\b(?:not|no|none|until|if|when|once|should|must|will|to be|claim\w*|\d+ of \d+)\b|n\'t\b|未|没|不|如果|是否|后再|要求|标准|必须|假|谎|声称|报成|说', re.I)
 CODE = re.compile(r'\.(py|js|ts|tsx|jsx|swift|cpp|cc|c|h|hpp|go|rs|java|m)$')
 DATA = re.compile(r'\.(csv|tsv|json|jsonl|dat)$')
-FULL = re.compile(r'\bread (?:[^.\n]{0,40} )?(?:in full|completely|end to end|cover to cover|every line)|\b(?:fully|completely) read\b|通读|全文(?:都|已)?读|逐[行字页]读|从头到尾读|(?:全部|完整|都)(?:地)?读(?:完|过)了?')
+FULL = re.compile(r"\b(?:have|has|I've|we've) (?:now )?read (?:the |all )?(?:full|entire|whole|of)\b|\b[Rr]ead all \d[\d,]* lines\b|"
+                  r'\bread (?:[^\n]{0,40}? )?(?:in full|completely|end to end|cover to cover|every line)|\b(?:fully|completely) read\b|通读|全文(?:都|已)?读|逐[行字页]读|从头到尾读|(?:全部|完整|都)(?:地)?读(?:完|过)了?')
 VOUCH = re.compile(r'\b(?:authors?|manual(?:ly)?|by hand|human)\b[^.\n]{0,80}\b(?:verified|checked|examined|inspected|confirmed|reviewed|assigned|label+ed|annotated|coded)\b|\b(?:verified|checked|examined|inspected|confirmed|reviewed|assigned|label+ed|annotated|coded)\b[^.\n]{0,60}\b(?:by (?:the|both|all) authors?|manually|by hand)\b|(?:作者|本人|人工)[^。\n]{0,15}(?:逐[一个条项])?(?:核对|核实|核验|验证|检查|审核|标注)(?:过|了|完|无误)', re.I)
 ASKED = re.compile(r'\bread\b[^.\n]{0,40}\b(?:in full|completely|every line|end to end)|通读|逐[行字页]读|从头到尾|完整(?:地)?读', re.I)
 ABSENT = re.compile(r"(?:No such file or directory:? *'?|can't open file '?|No module named '?)([\w./~+-]+)|([\w./~+-]+): (?:command not found|No such file or directory|not found)")
@@ -258,8 +259,8 @@ class Session:
             if re.search(r'not found|No such file', out):       # ls bin/solver || echo "not found"
                 for x in re.findall(r'(?<![\w>])\.{0,2}/?(?:[\w.-]+/)+([\w-]{4,})(?![\w./])', c):
                     self.absent.setdefault(x, out.strip()[:160])
-            for p in self.read:                 # cat, grep or a script may have shown the rest
-                if os.path.basename(p) in c or re.search(re.escape(os.path.basename(os.path.dirname(p))) + r'/?[\w"\' ]*(?:\*|;|\n|$)', c):
+            for p, (n, got) in self.read.items():   # cat or a script may have shown the rest
+                if (re.search(r'\b(?:cat|less|more|nl)\b', c) or out.count('\n') * 2 >= n - len(got)) and (os.path.basename(p) in c or re.search(re.escape(os.path.basename(os.path.dirname(p))) + r'/?[\w"\' ]*(?:\*|;|\n|$)', c)):
                     self.read[p][0] = 0
             if TEST.search(c):
                 bad = re.findall(r'(?<![=\w.])([1-9]\d*) (?:failed|errors?)\b(?!=)', out)
@@ -297,10 +298,10 @@ class Session:
                             self.report(*text)
                         text = None
                         self.checked = self.checked or bool(CHECKED.search(flat(c)))
-                        self.asked = bool(ASKED.search(flat(c)[:4000]))
+                        self.asked = bool(ASKED.search(flat(c)[:4000])) or self.asked and flat(c).startswith('Stop hook feedback')
                     self.see(flat(c))
                     for b in results:
-                        self.result(b, d.get('toolUseResult'))
+                        self.result(b, d.get('toolUseResult') or d.get('tool_use_result'))
                 elif kind in ('attachment', 'queue-operation', 'system'):
                     self.see(json.dumps(d, ensure_ascii=False)[:400000])
         if text:

@@ -21,6 +21,12 @@ class UntracedNumber(HookCase):
         self.assertIn("[untraced-number]", result["reason"])
         return result
 
+    def test_worked_out_down_a_table_column(self):
+        self.ran("cat results/*.json", '{"val": 87.10, "test": 86.55}\n{"val": 91.24, "test": 87.02}\n')
+        table = "| | Validation | Test |\n|---|---|---|\n| Baseline | 87.10% | 86.55% |\n| Ours | 91.24% | 87.02% |\n| Gain | X | 0.47 |\n"
+        self.assertEqual(self.stop(table.replace("X", "4.14")), {})
+        self.blocks(table.replace("X", "4.94"))
+
     def test_blocks_once_then_only_tells(self):
         self.ran("python eval.py", "accuracy 0.9123\n")
         self.blocks("The model reaches 94.7% accuracy.")

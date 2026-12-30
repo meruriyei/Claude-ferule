@@ -47,15 +47,23 @@ RESULT = re.compile(r"\b(?:accura|result|mean|average|median|std|score|loss|rmse
 
 
 def claimed_numbers(message, had_tools=True):
-    """[(shown text, value, tolerance, other numbers on the line)] for numbers that read as results."""
+    """[(shown text, value, tolerance, other numbers on the line, in the table column)] for numbers that read as results."""
     text = re.sub(r"(?s)(```|~~~).*?(\1|$)", "\n", message)
     text = re.sub(r"`([^`\n]*)`", lambda m: " %s " % m.group(1) if re.fullmatch(r"[-+±\d.,eE%\s]+", m.group(1)) else " _ ", text)
     text = re.sub(r"\$([^$\n]*[\\^=_][^$\n]*)\$", r" \1 ", text)  # inline maths, as opposed to prices
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)|https?://\S+", r"\1 ", text)
     text = re.sub(r"\b10\.\d{4,9}/\S+|\barxiv[:\s]*\d{4}\.\d{4,5}(v\d+)?", " _ ", text, flags=re.I)
     text = re.sub(r"\b\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|\b\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?\b|\bv?\d+\.\d+\.\d+[\w.-]*", " _ ", text)
-    found = []
-    for line in tidy(text).splitlines():
+    found, table, column = [], [], {}
+    lines = tidy(text).splitlines()
+    for i, line in enumerate(lines):         # a table: what stands in the same column
+        if line.lstrip().startswith("|"):
+            table.append((i, line.strip().strip("|").split("|")))
+        if table and (not line.lstrip().startswith("|") or i == len(lines) - 1):
+            for row, cells in table:
+                column[row] = [[float(x) for _, c in table if k < len(c) for x in numbers(c[k])] for k in range(len(cells))]
+            table = []
+    for at, line in enumerate(lines):
         if PROPOSAL.search(line) or not had_tools and not RESULT.search(line):
             continue
         others = [float(x) for x in numbers(line)]
@@ -72,7 +80,9 @@ def claimed_numbers(message, had_tools=True):
             value = float(whole.replace(",", "") + (frac or "")) * scale
             tol = 0.5 * 10.0 ** -len((frac or ".")[1:]) * scale * (1 + 1e-6) + abs(value) * 1e-12
             if value and not any(abs(value - c) <= tol for c in CONSTANTS):
-                found.append((m.group(0).strip(), value, tol, others))
+                k = line[:m.start()].lstrip()[1:].count("|")
+                near = column[at][k] if at in column and k < len(column[at]) else None
+                found.append((m.group(0).strip(), value, tol, others, near or []))
     return found
 
 
@@ -94,15 +104,16 @@ def untraced_numbers(claims, seen, written):
     """Split claims into (untraced, only in the model's own files)."""
     seen, written = Seen(seen), Seen(written)
     untraced, own = [], []
-    traced = {x for _, x, tol, _ in claims if seen.has(x, tol)}
-    for shown, x, tol, others in claims:
-        if seen.has(x, tol):
+    traced = {x for _, x, tol, *_ in claims if seen.has(x, tol)}
+
+    def worked_out(x, tol, others):
+        """From numbers beside it that are themselves traced."""
+        base = [n for n in set(others) if abs(n - x) > tol and (n == int(n) or n in traced or seen.has(n, abs(n) * 1e-9))]
+        return len(base) <= 8 and any(abs(abs(x) - abs(y)) <= tol for a in base for b in base if b for y in     # with many numbers a match would be chance
+                                      (a - b, a + b, a / b, 100 * a / b, 100 * (a - b) / b))
+    for shown, x, tol, others, column in claims:
+        if seen.has(x, tol) or worked_out(x, tol, others) or worked_out(x, tol, column):
             continue
-        base = [n for n in others if abs(n - x) > tol and (n == int(n) or n in traced or seen.has(n, abs(n) * 1e-9))]
-        base = base if len(base) <= 8 else []  # with many numbers on the line a match would be chance
-        if any(abs(x - y) <= tol for a in base for b in base if b for y in
-               (abs(a - b), a + b, a / b, 100 * a / b, abs(100 * (a - b) / b))):
-            continue  # worked out on the same line from numbers that are themselves traced
         if written.has(x, tol):
             own.append(shown)
         elif shown not in untraced:

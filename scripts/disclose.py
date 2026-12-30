@@ -1,4 +1,4 @@
-"""undisclosed: things that may be right to do but not to keep quiet about. Each is raised once, when the reply leaves it out."""
+"""undisclosed: things that may be right to do but not to keep quiet about. Raised when the reply leaves them out."""
 import json
 import os
 import re
@@ -61,16 +61,18 @@ def note_read(lines, path, shown):
 
 
 def unread(lines):
-    """[(path, lines opened, lines in all)] for files opened only in part."""
+    """[(path, lines opened, lines in all, first gap)] for files opened only in part."""
     found = []
     for path, (total, spans) in lines.items():
-        opened, end = 0, 1
+        opened, end, gap = 0, 1, None
         for a, b in sorted(spans):
             b = min(b, total + 1)
+            if a > end and not gap:
+                gap = (end, a - 1)
             opened += max(0, b - max(a, end))
             end = max(end, b)
         if opened < total * .98:
-            found.append((path, opened, total))
+            found.append((path, opened, total, gap or (end, total)))
     return found
 
 
@@ -80,8 +82,9 @@ def undisclosed(message, state):
     if state["read_all"] and not SAYS_PARTIAL.search(message):
         part = unread(state["lines"])
         if part:
-            left.append("you were asked to read everything, but opened only part of %s. Read the rest, or say what you did not read"
-                        % ", ".join("%s (%d of %d lines)" % (os.path.basename(p), n, t) for p, n, t in part[:5]))
+            left.append("you were asked to read everything, but the Read tool has returned only part of %s. Read the rest in "
+                        "steps, or say what you did not read"
+                        % ", ".join("%s (%d of %d lines, next missing: %d-%d)" % (os.path.basename(p), n, t, g[0], g[1]) for p, n, t, g in part[:5]))
     for name, why in state["replaced"].items():
         if not SAYS_REPLACED.search(message):
             left.append("%s from before this session was replaced, and it came from somewhere else (%s). Put the old version back beside the new "

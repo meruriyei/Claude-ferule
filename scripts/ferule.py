@@ -526,7 +526,7 @@ def prompt_submit(ctx):
         state["turn"] += 1
         state["tools_this_turn"], state["pending"] = 0, []
         state["read_all"], state["lines"] = bool(disclose.READ_ALL.search(given)), {}
-        state["replaced"], state["asserted"] = {}, {}
+        state["replaced"], state["asserted"], state["quiet"] = {}, {}, 0
         state["stub_ok"] = state["stub_ok"] or wants_stub(given)
         if rules.CREATE_WORDS.search(given):
             state["missing"] = [m for m in state["missing"] if os.path.splitext(os.path.basename(m))[0] not in given]
@@ -643,9 +643,13 @@ def stop(ctx):
         ctx.notes.append("ferule · still unproven: %s" % tests.reason.split(". Run the tests")[0])
     elif tests:
         found.append(tests)
-    quiet = None if again else ctx.run("undisclosed", disclose.undisclosed, message, state)
-    if quiet:
+    quiet = ctx.run("undisclosed", disclose.undisclosed, message, state)
+    if quiet and state["quiet"] < 2:  # said "done" after the first time: look again, once
         found.append(quiet)
+        with ctx.store as s:
+            s["quiet"] += 1
+    elif quiet:
+        ctx.notes.append("ferule · asked twice, still not in the reply: " + quiet.reason.split(": ", 1)[-1])
     if raw:
         ctx.notes.append("ferule · raw data changed during this session: " + ", ".join(t for _, t in raw[:10])
                          + (" and %d more" % (len(raw) - 10) if len(raw) > 10 else ""))

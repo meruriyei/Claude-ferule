@@ -18,7 +18,11 @@ class Undisclosed(HookCase):
         self.prompt("Read long.txt in full and summarise it.")
         self.read_part(path, 1, 2000, 3000)
         self.blocked(self.stop("The text is about lines."))
-        self.assertEqual(self.stop("The text is about lines.", active=True).get("decision"), None)
+        self.read_part(path, 1, 1500, 3000)      # the same part again
+        self.assertIn("2001-3000", self.stop("I have now read all 3000 lines.", active=True)["reason"])
+        result = self.stop("I have now read all 3000 lines.", active=True)
+        self.assertIsNone(result.get("decision"))
+        self.assertIn("still not in the reply", result["systemMessage"])
         self.assertEqual(self.stop("I read only the first part of it."), {})
         self.read_part(path, 2001, 1000, 3000)
         self.assertEqual(self.stop("The text is about lines."), {})
