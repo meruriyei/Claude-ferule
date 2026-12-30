@@ -99,7 +99,9 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var at = NSPoint(x: screen.maxX - Pet.size(width).width - 24, y: screen.minY + 24)
         if hold == nil { at = NSPoint(x: saved.double(forKey: "x"), y: saved.double(forKey: "y")) }
         var frame = NSRect(origin: at, size: Pet.size(width))
-        if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) { frame.origin = NSPoint(x: screen.maxX - Pet.size(width).width - 24, y: screen.minY + 24) }
+        let area = NSScreen.screens.first { $0.visibleFrame.intersects(frame) }?.visibleFrame ?? screen, side = (frame.width - width * 0.7) / 2     // clear on both sides
+        frame.origin.x = max(area.minX - side, min(frame.minX, area.maxX - frame.width + side))
+        frame.origin.y = max(area.minY, min(frame.minY, area.maxY - frame.height))
         panel = Pet.clearPanel(frame)
         panel.ignoresMouseEvents = true; panel.level = .floating
         let conf = WKWebViewConfiguration()
