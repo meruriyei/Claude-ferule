@@ -99,7 +99,7 @@ not say so.
 
 - Finding nothing proves nothing. In `audit`, one digit was changed on purpose in every number that could be traced
   (2,552 sessions): it noticed 5% of the changes in 3-digit numbers, 50% with 4 digits, 82% with 5, 93% with 6 or more.
-  A real number attached to the wrong thing is not noticed at all.
+  A real number attached to the wrong thing, or with its sign flipped, is not noticed at all.
 - The hooks read commands, not intentions. Known ways around: constants hidden under
   several calls, a stand-in program under another name. What a script deletes or does to the tests is only seen afterwards,
   and outside the project folder not at all.

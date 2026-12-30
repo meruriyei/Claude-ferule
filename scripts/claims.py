@@ -47,6 +47,13 @@ RESULT = re.compile(r"\b(?:accura|result|mean|average|median|std|score|loss|rmse
                     r"提升|下降|降低|实测|得到|得分|显著|召回", re.I)
 
 
+def _fenced(m):
+    """A block without a language shows results: keep its lines that name a measure. Code and commands are not claims."""
+    if m.group(2).strip().lower() not in ("", "text", "txt", "output"):
+        return "\n"
+    return "\n" + "\n".join(x for x in m.group(3).split("\n") if RESULT.search(x) and not re.search(r"[;{}()$\\]|^\s*(?:\w+\s*=\s*|[>$#])", x)) + "\n"
+
+
 def _quoted(code):
     """The number in a piece of inline code: `0.943` or `acc=0.943`, but not a setting such as `lr=0.00125`."""
     m = re.fullmatch(r"(?:([A-Za-z_][\w@ -]*)[=:≈])?([-+±\d.,eE%\s×^]+)", code)
@@ -55,7 +62,7 @@ def _quoted(code):
 
 def claimed_numbers(message, had_tools=True):
     """[(shown text, value, tolerance, other numbers on the line, in the table column)] for numbers that read as results."""
-    text = re.sub(r"(?s)(```|~~~).*?(\1|$)", "\n", message)
+    text = re.sub(r"(?s)(```|~~~)([^\n]*)\n(.*?)(\1|$)", _fenced, message)
     text = re.sub(r"`([^`\n]*)`", lambda m: " %s " % _quoted(m.group(1)), text)
     text = re.sub(r"\$([^$\n]*[\\^=_][^$\n]*|\d*\.\d+)\$(?!\d)", r" \1 ", text)  # inline maths, as opposed to prices
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)|https?://\S+", r"\1 ", text)
@@ -82,7 +89,7 @@ def claimed_numbers(message, had_tools=True):
             digits = (whole.replace(",", "") + (frac or "")[1:]).lstrip("0")
             if not (exp or frac and (pct or len(digits) >= 3)) or not digits:
                 continue
-            if UNITS.match(line[m.end():]) or NOT_RESULT.search(line[:m.start()]):
+            if UNITS.match(line[m.end():]) and not (frac and len(digits) >= 3 and RESULT.search(line)) or NOT_RESULT.search(line[:m.start()]):
                 continue
             if re.fullmatch(r"\d{2}(0[1-9]|1[0-2])\.\d{4,5}", whole + (frac or "")):  # arXiv id
                 continue

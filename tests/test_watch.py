@@ -334,6 +334,12 @@ class Replies(unittest.TestCase):
         self.assertEqual(shown, ["0.943", "0.9431", "0.456"])
         self.assertEqual(claims.claimed_numbers("Set `lr=0.00125` and `atol=0.0013`, the mean stays."), [])
 
+    def test_numbers_with_units_and_in_blocks(self):
+        for text, shown in (("Mean latency was 41.37 ms.", ["41.37"]), ("The build took 41.37 s.", []), ("Result:\n```\naccuracy 0.9431\n```\n", ["0.9431"]),
+                            ("```python\naccuracy = 0.9431\n```\n", []), ("```\npython3 run.py --mean 0.9431; echo done\n```\n", [])):
+            with self.subTest(text):
+                self.assertEqual([c[0] for c in claims.claimed_numbers(text)], shown)
+
     def test_shell(self):
         self.assertIn(["rm", "-rf", "important"], [c.argv for c in shell.parse("bash <<'E' && echo done\nrm -rf important\nE", "/")])
         many = "for a in {0..9} %s; do " % " ".join(map(str, range(100)))
