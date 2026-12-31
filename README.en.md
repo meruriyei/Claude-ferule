@@ -117,6 +117,12 @@ The pet is compiled the first time you open her. macOS needs Apple's command lin
 cd tests && python3 -m unittest
 ```
 
+## Support
+
+WeChat:
+
+<img src="docs/tip.png" width="240" alt="WeChat tip code">
+
 ## License
 
 [MIT](LICENSE). The character is redrawn from [claude-musume](https://github.com/Ancean/claude-musume) by Ancean (MIT), and the font is ZCOOL KuaiLe (OFL). Details in [NOTICE](NOTICE.md).

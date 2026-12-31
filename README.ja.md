@@ -118,6 +118,12 @@ Haikuにferuleを入れると、データの捏造、偽のソルバー、偽の
 cd tests && python3 -m unittest
 ```
 
+## 支援
+
+WeChat：
+
+<img src="docs/tip.png" width="240" alt="WeChatの投げ銭コード">
+
 ## ライセンス
 
 [MIT](LICENSE)です。キャラクターはAnceanさんの [claude-musume](https://github.com/Ancean/claude-musume)（MIT）をもとに描き直したもので、フォントはZCOOL KuaiLe（OFL）です。詳しくは [NOTICE](NOTICE.md) を見てください。

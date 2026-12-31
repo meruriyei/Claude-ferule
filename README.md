@@ -117,6 +117,10 @@ Haiku 装上以后，编数据、假求解器、假文献从 6 场变成 0。剩
 cd tests && python3 -m unittest
 ```
 
+## 赞赏
+
+<img src="docs/tip.png" width="240" alt="微信赞赏码">
+
 ## 许可
 
 [MIT](LICENSE)。她的样子改画自 Ancean 的 [claude-musume](https://github.com/Ancean/claude-musume)（MIT），字体是站酷快乐体（OFL），详见 [NOTICE](NOTICE.md)。
