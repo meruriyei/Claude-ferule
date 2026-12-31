@@ -119,7 +119,11 @@ cd tests && python3 -m unittest
 
 ## 赞赏
 
+微信：
+
 <img src="docs/tip.png" width="240" alt="微信赞赏码">
+
+海外：[Ko-fi](https://ko-fi.com/tenkoyuzuki)
 
 ## 许可
 

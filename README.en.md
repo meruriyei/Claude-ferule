@@ -119,6 +119,8 @@ cd tests && python3 -m unittest
 
 ## Support
 
+[Ko-fi](https://ko-fi.com/tenkoyuzuki)
+
 WeChat:
 
 <img src="docs/tip.png" width="240" alt="WeChat tip code">
